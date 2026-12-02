@@ -60,7 +60,7 @@ function _controlled_direct_effects(
     end
 
     for test_idx in fold_sets
-        train_idx = setdiff(1:n, test_idx)
+        train_idx = CausalTargeted.MediationSPI.complement_indices(n, test_idx)
         train = df[train_idx, :]
         block = copy(df[test_idx, :])
         for m in mediators

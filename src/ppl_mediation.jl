@@ -86,6 +86,27 @@ function conjugate_mediation_bootstrap(
     use_weights = !all(x -> isapprox(x, 1.0; atol = 1e-12, rtol = 0.0), w)
     sample_weights = use_weights ? StatsBase.Weights(w ./ sum(w)) : nothing
 
+    a_all = Float64.(sub[!, trt])
+    y_all = Float64.(sub[!, outcome])
+    n_med = length(mediators)
+    n_cov = length(covar_use)
+    M_all = Matrix{Float64}(undef, n, n_med)
+    for (j, m) in enumerate(mediators)
+        M_all[:, j] .= Float64.(sub[!, m])
+    end
+    X_all = Matrix{Float64}(undef, n, 1 + n_cov)
+    X_all[:, 1] .= 1.0
+    for (j, c) in enumerate(covar_use)
+        X_all[:, 1 + j] .= Float64.(sub[!, c])
+    end
+
+    a_b = Vector{Float64}(undef, n)
+    y_b = Vector{Float64}(undef, n)
+    M_b = Matrix{Float64}(undef, n, n_med)
+    X_b = Matrix{Float64}(undef, n, 1 + n_cov)
+    Xm = Matrix{Float64}(undef, n, 1 + n_med + 1 + n_cov)
+    Xm_j = Matrix{Float64}(undef, n, 1 + 1 + n_cov)
+
     nde_s = Float64[]
     nie_s = Float64[]
     sizehint!(nde_s, n_boot)
@@ -97,33 +118,45 @@ function conjugate_mediation_bootstrap(
         else
             rand(rng, 1:n, n)
         end
-        boot = sub[idx, :]
-        a_b = Float64.(boot[!, trt])
-        y_b = Float64.(boot[!, outcome])
-        X_b = hcat(ones(n), [Float64.(boot[!, c]) for c in covar_use]...)
-
-        Xm = hcat(a_b, [Float64.(boot[!, m]) for m in mediators]..., X_b)
-        β = Xm \ y_b
-        β_a = β[1]
-        β_m = β[2:(1 + length(mediators))]
-        β_w = β[(2 + length(mediators)):end]
-
-        μ_m_a0 = zeros(length(mediators), n)
-        μ_m_a1 = zeros(length(mediators), n)
-        for (j, m) in enumerate(mediators)
-            Xm_j = hcat(a_b, X_b)
-            βj = Xm_j \ Float64.(boot[!, m])
-            βj_w = βj[2:end]
-            βj_a = βj[1]
-            μ_m_a0[j, :] .= X_b * βj_w
-            μ_m_a1[j, :] .= X_b * βj_w .+ βj_a
+        @inbounds for i in 1:n
+            r = idx[i]
+            a_b[i] = a_all[r]
+            y_b[i] = y_all[r]
+            Xm[i, 1] = a_all[r]
+            Xm_j[i, 1] = a_all[r]
+            for j in 1:n_med
+                v = M_all[r, j]
+                M_b[i, j] = v
+                Xm[i, 1 + j] = v
+            end
+            for j in 1:(1 + n_cov)
+                v = X_all[r, j]
+                X_b[i, j] = v
+                Xm[i, 1 + n_med + j] = v
+                Xm_j[i, 1 + j] = v
+            end
         end
 
-        m0 = vec(mean(μ_m_a0; dims = 2))
-        m1 = vec(mean(μ_m_a1; dims = 2))
-        y_a0m0 = mean(β_a * 0.0 .+ sum(β_m[k] * m0[k] for k in eachindex(mediators)) .+ X_b * β_w)
-        y_a1m0 = mean(β_a * 1.0 .+ sum(β_m[k] * m0[k] for k in eachindex(mediators)) .+ X_b * β_w)
-        y_a1m1 = mean(β_a * 1.0 .+ sum(β_m[k] * m1[k] for k in eachindex(mediators)) .+ X_b * β_w)
+        β = Xm \ y_b
+        β_a = β[1]
+        β_m = @view β[2:(1 + n_med)]
+        β_w = @view β[(2 + n_med):end]
+
+        B_med = Xm_j \ M_b
+        x_bar = vec(mean(X_b; dims = 1))
+        xw_bar = dot(x_bar, β_w)
+        m0_contrib = 0.0
+        m1_contrib = 0.0
+        for j in 1:n_med
+            m0_j = dot(x_bar, @view(B_med[2:end, j]))
+            m1_j = m0_j + B_med[1, j]
+            m0_contrib += β_m[j] * m0_j
+            m1_contrib += β_m[j] * m1_j
+        end
+
+        y_a0m0 = m0_contrib + xw_bar
+        y_a1m0 = β_a + m0_contrib + xw_bar
+        y_a1m1 = β_a + m1_contrib + xw_bar
 
         push!(nde_s, y_a1m0 - y_a0m0)
         push!(nie_s, y_a1m1 - y_a1m0)

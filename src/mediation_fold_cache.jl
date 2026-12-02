@@ -66,7 +66,7 @@ function build_mediation_fold_cache(
     exposure_models = SuperLearnerFit[]
 
     for test_idx in fold_sets
-        train_idx = setdiff(1:n, test_idx)
+        train_idx = CausalTargeted.MediationSPI.complement_indices(n, test_idx)
         train = df[train_idx, :]
         y_tr = y[train_idx]
         ols_y = _fit_sl_outcome(

@@ -81,13 +81,12 @@ function run_mediation_grid(
     base_shift = Float64(baseline_shift)
     a_nat = apply_shift_policy(a, base_shift, L, U)
 
-    if sparse_exposure_diagnostic(a).sparse &&
-       Base.get_extension(CausalTargeted, :CausalTargetedEvoTreesExt) !== nothing
-        learners = (:evotree, :mean)
-    end
+    use_sparse_learners = sparse_exposure_diagnostic(a).sparse &&
+        Base.get_extension(CausalTargeted, :CausalTargetedEvoTreesExt) !== nothing
+    eff_learners = use_sparse_learners ? (:evotree, :mean) : learners
 
     fold_cache = cache_nuisances ? build_mediation_fold_cache(
-        df, outcome, trt, covar, mediators, folds, rng; learners = learners, moc = moc,
+        df, outcome, trt, covar, mediators, folds, rng; learners = eff_learners, moc = moc,
     ) : nothing
 
     strata = get_target_strata(df)
@@ -95,17 +94,19 @@ function run_mediation_grid(
     base_seed = CausalTargeted.MediationSPI.rng_base_seed(rng)
     n_jobs = count(d -> !isapprox(d, 0; atol = 1e-12), first.(jobs))
 
-    _run_job = function(j)
-        d, stratum = jobs[j]
-        local_rng = CausalTargeted.MediationSPI.job_rng(base_seed, j, stratum, d)
-        return _mediation_delta_job(
-            d, stratum, df, outcome, trt, covar, mediators, moc, a, a_nat, sd_a,
-            L, U, lower_q, upper_q, shift_scale, stratify_by, pooled,
-            folds, epochs, local_rng, fold_cache, learners, n_mc, estimator, effect, j, n_jobs,
-            ipcw_w,
-            weight_truncation,
-            base_shift,
-        )
+    _run_job = let cov = covar, meds = mediators, mc = moc, fc = fold_cache, lrn = eff_learners
+        function(j)
+            d, stratum = jobs[j]
+            local_rng = CausalTargeted.MediationSPI.job_rng(base_seed, j, stratum, d)
+            return _mediation_delta_job(
+                d, stratum, df, outcome, trt, cov, meds, mc, a, a_nat, sd_a,
+                L, U, lower_q, upper_q, shift_scale, stratify_by, pooled,
+                folds, epochs, local_rng, fc, lrn, n_mc, estimator, effect, j, n_jobs,
+                ipcw_w,
+                weight_truncation,
+                base_shift,
+            )
+        end
     end
 
     job_rows = Vector{Vector{NamedTuple}}(undef, length(jobs))

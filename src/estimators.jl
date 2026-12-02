@@ -68,7 +68,7 @@ function _interventional_effects(
     fold_sets = fold_cache === nothing ? crossfit_indices(n, folds, rng) : fold_cache.fold_sets
 
     for (fi, test_idx) in enumerate(fold_sets)
-        train_idx = setdiff(1:n, test_idx)
+        train_idx = CausalTargeted.MediationSPI.complement_indices(n, test_idx)
         train = df[train_idx, :]
         block = df[test_idx, :]
         y_tr = y[train_idx]

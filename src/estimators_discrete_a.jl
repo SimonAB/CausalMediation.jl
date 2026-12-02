@@ -272,7 +272,7 @@ function _interventional_effects_discrete_a(
     fold_sets = crossfit_indices(n, folds, rng)
 
     for test_idx in fold_sets
-        train_idx = setdiff(1:n, test_idx)
+        train_idx = CausalTargeted.MediationSPI.complement_indices(n, test_idx)
         train = df[train_idx, :]
         block = df[test_idx, :]
         y_tr = y[train_idx]

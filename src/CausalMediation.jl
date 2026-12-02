@@ -84,4 +84,17 @@ export simulate_categorical_a_mediation
 export TargetTrialMediation, TrialShiftPolicy, target_trial_mediation
 export fit_riesz_representer, riesz_available
 
+using PrecompileTools: @setup_workload, @compile_workload
+
+@setup_workload begin
+    _df_pc, _ = simulate_mediation(30; rng = StableRNG(2026))
+    @compile_workload begin
+        run_mediation_scalar(
+            _df_pc, :A, :Y;
+            mediators = [:M], covar = [:W],
+            folds = 2, n_mc = 4, estimator = :onestep, rng = StableRNG(1),
+        )
+    end
+end
+
 end
