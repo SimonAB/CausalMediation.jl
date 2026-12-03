@@ -40,6 +40,14 @@ decompose
 
 ## Identification bridge
 
+[`spec_from_identification`](@ref) copies the adjustment variables, mediators
+and exposure-induced mediator–outcome confounders from a `MediationQuery`
+certificate. Supply both policy arms to make the contrast explicit, and check
+`id.identifiable` before passing the result to the builder. For semantically
+typed graphs the builder also requires the declared relation kinds. See the
+[CausalDynamics identification reference](https://simonab.github.io/CausalDynamics.jl/dev/api/identification/)
+and the [executable two-arm example](tutorial-mediation.md).
+
 ```@docs
 plan_mediation
 spec_from_identification
@@ -58,6 +66,15 @@ cap-activation test.
 Pass `weight_truncation=false` only for static binary or factor arms to request
 the untruncated EIF; non-static and continuous policies reject this option.
 See [Methods](methods.md) for the assumptions and uncertainty limits.
+
+For the interventional static-factor route with a continuous mediator and empty
+`moc`, [`run_mediation`](@ref) returns a [`MediationResult`](@ref).
+[`decompose`](@ref) extracts `te`, `nde` and `nie`. These legacy field names
+denote the **interventional** total, direct and indirect contrasts when the
+specification uses `InterventionalMediation()`. Read `result.table` for the
+reported contrasts and `result.diagnostics.inference_status` before interpreting
+`result.se`. The [tutorial](tutorial-mediation.md) gives the sign and intervention
+order for each contrast.
 
 ```@docs
 run_mediation

@@ -20,6 +20,23 @@ cross-world information from the mediator data frame.
 
 ## Interventional (randomised intermediate) effects
 
+The [two-arm tutorial](tutorial-mediation.md) defines three intervention means
+and shows how to estimate their contrasts. For fixed treatment levels and a
+single continuous mediator with no post-treatment confounder, the identification
+formula for each mean is
+
+```math
+\mu_{ab} = \mathbb{E}_{W}\left[\int \mathbb{E}[Y\mid A=a,M=m,W]\,dF_{M\mid A=b,W}(m)\right].
+```
+
+Here ``a`` sets treatment for the outcome, and ``b`` indexes the law from which
+the mediator is drawn. Given consistency, conditional exchangeability and
+positivity for those interventions, the direct contrast is
+``\mu_{10}-\mu_{00}`` and the indirect contrast is ``\mu_{11}-\mu_{10}``.
+Their sum is ``\mu_{11}-\mu_{00}``. These definitions apply to the tutorial’s
+single-mediator setting. [Vansteelandt & Daniel (2017), single-mediator
+decomposition](https://pmc.ncbi.nlm.nih.gov/articles/PMC5289540/)
+
 **Scientific problem.** Natural direct and indirect effects require cross-world
 independence assumptions that fail when a post-treatment variable confounds the
 mediator–outcome relation (*intermediate confounding*). *Interventional*

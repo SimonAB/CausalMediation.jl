@@ -13,6 +13,11 @@ post-exposure mediator–outcome confounding (`moc`).
 [Choosing an approach](orientation.md) to match your biological pathway,
 exposure type, and confounding structure to the right effect family and API.
 
+**Running your first mediation analysis?** The [interventional mediation
+tutorial](tutorial-mediation.md) follows a two-arm synthetic study from the causal
+graph to a fitted decomposition. Explore the contrasts in the browser, then
+consult the [methods guide](methods.md) and [API reference](api.md).
+
 CausalMediation implements cross-fitted estimators for modern mediation
 contrasts: interventional (randomised intermediate) TE / NDE / NIE under
 modified treatment policies (Vansteelandt & Daniel, 2017; Díaz & Hejazi, 2020;

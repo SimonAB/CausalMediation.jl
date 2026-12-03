@@ -19,11 +19,12 @@ makedocs(
         prettyurls = get(ENV, "CI", nothing) == "true",
         canonical = "https://simonab.github.io/CausalMediation.jl",
         assets = String[],
-        example_size_threshold = 0,
+        example_size_threshold = 16_384,  # embed small HTML widgets; figures use PNG files
     ),
     pages = [
         "Home" => "index.md",
         "Choosing an approach" => "orientation.md",
+        "Tutorial" => "tutorial-mediation.md",
         "Getting Started" => "getting-started.md",
         "Guides" => [
             "Methods & estimators" => "methods.md",
