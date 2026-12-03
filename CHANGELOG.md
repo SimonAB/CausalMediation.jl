@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-03
+
+### Performance & compatibility
+
+- Eliminated `Core.Box` in `run_mediation_grid`, optimised conjugate bootstrap,
+  adopted `MediationSPI.complement_indices`, and added a `PrecompileTools`
+  workload.
+- Updated `CausalDynamics` and `CausalTargeted` compat to `0.6`.
+
 ## [0.3.1] - 2026-11-28
 
 ### Added
