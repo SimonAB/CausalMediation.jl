@@ -26,8 +26,8 @@ Lux = "b2108857-7c20-44ae-9111-449ecde12c47"
 CausalMediationLuxExt = "Lux"
 
 [compat]
-CausalDynamics = "0.5"
-CausalTargeted = "0.5.3"
+CausalDynamics = "0.5, 0.6"
+CausalTargeted = "0.5.3, 0.6"
 DataFrames = "1"
 Distributions = "0.25"
 Graphs = "1"
