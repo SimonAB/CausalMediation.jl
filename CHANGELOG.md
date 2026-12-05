@@ -7,10 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-05
+
 ### Changed
 
 - Widened `CausalDynamics` compat to `0.6, 0.7` so docs and dependents can
   resolve against the `@scm` / `Do` release tip.
+- Docs: mediation tutorial and manual polish; CI paths-ignore / cancel-in-progress.
 
 ## [0.3.2] - 2026-12-03
 
