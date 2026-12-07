@@ -28,7 +28,7 @@ Pkg.add("CausalMediation")
 Load plotting backends when you want figures:
 
 ```julia
-using CausalMediation, CausalTargeted, CausalDynamics, Graphs, DAGMakie, CairoMakie
+using CausalMediation, CausalTargeted, CausalDynamics, DAGMakie, CairoMakie
 ```
 
 In these interventional examples, the historical result fields `nde` and `nie`
@@ -70,17 +70,22 @@ Vansteelandt & Daniel (2017,
 **Graph.** Baseline confounding with mediator `M` on `A → Y`.
 
 ```@example mediation-walk
-using CausalMediation, CausalTargeted, CausalDynamics, Graphs, StableRNGs
+using CausalMediation, CausalTargeted, CausalDynamics, DAGMakie, CairoMakie, StableRNGs
+nothing # hide
+```
 
-g = DiGraph(4)
-add_edge!(g, 1, 2); add_edge!(g, 1, 3); add_edge!(g, 1, 4)
-add_edge!(g, 2, 3); add_edge!(g, 2, 4); add_edge!(g, 3, 4)
-names = Dict(1 => :W, 2 => :A, 3 => :M, 4 => :Y)
+```@example mediation-walk
+g = @dag begin
+    W → A
+    W → M
+    W → Y
+    A → M → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
 
-id = identify(
-    g, MediationQuery(:A, :Y, [:M]; effect_kind = :interventional);
-    node_names = names,
-)
+id = identify(g, MediationQuery(:A, :Y, [:M]; effect_kind = :interventional))
 spec = spec_from_identification(id)
 spec.mediators, spec.covariates, spec.moc
 ```
@@ -88,23 +93,11 @@ spec.mediators, spec.covariates, spec.moc
 **Graph (identification).** Full mediation DAG; adjust `W` only (`M` is a mediator, not a good control).
 
 ```@example mediation-walk
-using DAGMakie, CairoMakie
-
-g_id = DiGraph(4)
-add_edge!(g_id, 1, 2); add_edge!(g_id, 1, 3); add_edge!(g_id, 1, 4)
-add_edge!(g_id, 2, 3); add_edge!(g_id, 2, 4); add_edge!(g_id, 3, 4)
-layout_id = [
-    Point2f(0.0, 0.0),   # W
-    Point2f(1.2, 0.0),   # A
-    Point2f(2.4, 1.0),   # M  (elevated fork)
-    Point2f(3.6, 0.0),   # Y
-]
-fig, _, _ = dagplot(g_id;
-    layout = layout_id,
-    labels = ["W", "A", "M", "Y"],
+for (name, pos) in zip(("W", "A", "M", "Y"), ((0.0, 0.0), (1.2, 0.0), (2.4, 1.0), (3.6, 0.0)))
+    apply_command!(g, MoveNode(NodeID(name), pos))
+end
+fig, _, _ = dagplot(g;
     color_by = :adjustment,
-    exposure = 2,
-    outcome = 4,
     adjustment = Set([1]),
     edge_routing = Dict(
         (1, 4) => CurvedEdge(bow = 0.18, side = :right),
@@ -220,7 +213,7 @@ al., 2024). Interventional TE / NDE / NIE under a finite recode of categorical
 `A` (continuous `M`). Both arms must be `DiscreteTreatmentPolicy`.
 
 ```@example factor-walk
-using CausalMediation, CausalTargeted, StableRNGs
+using CausalMediation, CausalTargeted, CausalDynamics, DAGMakie, CairoMakie, StableRNGs
 
 df, truth = simulate_categorical_a_mediation(280; rng = StableRNG(9))
 identity = discrete_recode_policy(Dict{String, String}())
@@ -244,20 +237,21 @@ CausalMediation.decompose(res)
 **Graph (identification).** Same confounded mediation DAG as §1 (`W` good control; `M` on causal paths).
 
 ```@example factor-walk
-using Graphs, DAGMakie, CairoMakie
-
-g_id = DiGraph(4)
-add_edge!(g_id, 1, 2); add_edge!(g_id, 1, 3); add_edge!(g_id, 1, 4)
-add_edge!(g_id, 2, 3); add_edge!(g_id, 2, 4); add_edge!(g_id, 3, 4)
-layout_id = [
-    Point2f(0.0, 0.0), Point2f(1.2, 0.0), Point2f(2.4, 1.0), Point2f(3.6, 0.0),
-]
+g_id = @dag begin
+    W → A
+    W → M
+    W → Y
+    A → M → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
+id_factor = identify(g_id, MediationQuery(:A, :Y, [:M]; effect_kind = :interventional))
+for (name, pos) in zip(("W", "A", "M", "Y"), ((0.0, 0.0), (1.2, 0.0), (2.4, 1.0), (3.6, 0.0)))
+    apply_command!(g_id, MoveNode(NodeID(name), pos))
+end
 fig, _, _ = dagplot(g_id;
-    layout = layout_id,
-    labels = ["W", "A", "M", "Y"],
     color_by = :adjustment,
-    exposure = 2,
-    outcome = 4,
     adjustment = Set([1]),
     edge_routing = Dict(
         (1, 4) => CurvedEdge(bow = 0.18, side = :right),
@@ -279,7 +273,7 @@ post-treatment confounder `L` sits on the `A → M → Y` pathway, natural effec
 are not admissible. Pass `moc = [:L]` and select an interventional effect kind.
 
 ```@example moc-walk
-using CausalMediation, CausalTargeted, StableRNGs
+using CausalMediation, CausalTargeted, CausalDynamics, DAGMakie, CairoMakie, StableRNGs
 
 df, _ = simulate_intermediate_confounding_mediation(200; rng = StableRNG(3))
 spec = MediationSpec(
@@ -304,25 +298,26 @@ assumptions(spec)
 **Graph (structure).** `L` is a **mediator-outcome confounder** (`moc`): it sits on `A → L → M` and opens bias if ignored.
 
 ```@example moc-walk
-using Graphs, DAGMakie, CairoMakie
-
-g_moc = DiGraph(5)
-add_edge!(g_moc, 1, 2); add_edge!(g_moc, 1, 3); add_edge!(g_moc, 1, 4); add_edge!(g_moc, 1, 5)
-add_edge!(g_moc, 2, 3); add_edge!(g_moc, 2, 4); add_edge!(g_moc, 2, 5)
-add_edge!(g_moc, 3, 4); add_edge!(g_moc, 3, 5); add_edge!(g_moc, 4, 5)
-layout_moc = [
-    Point2f(0.0, 0.0),   # W
-    Point2f(1.2, 0.0),   # A
-    Point2f(2.4, 1.0),   # L  (moc)
-    Point2f(3.6, 0.0),   # M
-    Point2f(4.8, 0.0),   # Y
-]
+g_moc = @dag begin
+    W → A
+    W → L
+    W → M
+    W → Y
+    A → L
+    A → M
+    A → Y
+    L → M
+    L → Y
+    M → Y
+    exposure = A
+    outcome = Y
+end
+id_moc = identify(g_moc, MediationQuery(:A, :Y, [:M]; effect_kind = :interventional))
+for (name, pos) in zip(("W", "A", "L", "M", "Y"), ((0.0, 0.0), (1.2, 0.0), (2.4, 1.0), (3.6, 0.0), (4.8, 0.0)))
+    apply_command!(g_moc, MoveNode(NodeID(name), pos))
+end
 fig, _, _ = dagplot(g_moc;
-    layout = layout_moc,
-    labels = ["W", "A", "L", "M", "Y"],
     color_by = :adjustment,
-    exposure = 2,
-    outcome = 5,
     adjustment = Set([1]),
     edge_routing = Dict(
         (1, 5) => CurvedEdge(bow = 0.18, side = :right),
@@ -341,22 +336,20 @@ fig
 ```@example moc-walk
 using Graphs: edges, src, dst
 
-g_eff = DiGraph(4)
-add_edge!(g_eff, 1, 2); add_edge!(g_eff, 1, 3); add_edge!(g_eff, 1, 4)
-add_edge!(g_eff, 2, 3); add_edge!(g_eff, 3, 4)
-layout_eff = [
-    Point2f(0.0, 0.0),   # A
-    Point2f(1.2, 1.0),   # L
-    Point2f(2.4, 0.0),   # M
-    Point2f(3.6, 0.0),   # Y
-]
+g_eff_state = @dag begin
+    A → L → M → Y
+    A → M
+    A → Y
+end
+g_eff = derive_graph(g_eff_state).graph
+for (name, pos) in zip(("A", "L", "M", "Y"), ((0.0, 0.0), (1.2, 1.0), (2.4, 0.0), (3.6, 0.0)))
+    apply_command!(g_eff_state, MoveNode(NodeID(name), pos))
+end
 elookup = Dict(
     (1, 4) => "Direct\n$(round(d.nde; digits = 2))",
     (1, 3) => "Indirect\n$(round(d.nie; digits = 2))",
 )
-fig, _, _ = dagplot(g_eff;
-    layout = layout_eff,
-    labels = ["A", "L", "M", "Y"],
+fig, _, _ = dagplot(g_eff_state;
     edge_routing = Dict((1, 4) => CurvedEdge(bow = 0.14, side = :right)),
     elabels = structural_edge_labels(g_eff, [
         get(elookup, (src(e), dst(e)), "") for e in edges(g_eff)
@@ -391,7 +384,7 @@ an estimator that matches its identification assumptions; the reserved
 `RecantingTwinMediation` compatibility type currently errors (§5).
 
 ```@example multi-walk
-using CausalMediation, CausalTargeted, StableRNGs
+using CausalMediation, CausalTargeted, CausalDynamics, DAGMakie, CairoMakie, StableRNGs
 
 df, _ = simulate_recanting_twin_mediation(220; rng = StableRNG(13))
 spec = MediationSpec(
@@ -415,25 +408,27 @@ CausalMediation.decompose(res)
 **Graph (identification).** Baseline `W`; ordered chain `A → M₁ → M₂ → Y` plus direct `A → M₂` and `A → Y`.
 
 ```@example multi-walk
-using Graphs, DAGMakie, CairoMakie
-
-g_multi = DiGraph(5)
-add_edge!(g_multi, 1, 2); add_edge!(g_multi, 1, 3); add_edge!(g_multi, 1, 4); add_edge!(g_multi, 1, 5)
-add_edge!(g_multi, 2, 3); add_edge!(g_multi, 2, 4); add_edge!(g_multi, 2, 5)
-add_edge!(g_multi, 3, 4); add_edge!(g_multi, 3, 5); add_edge!(g_multi, 4, 5)
-layout_multi = [
-    Point2f(0.0, 0.0),   # W
-    Point2f(1.2, 0.0),   # A
-    Point2f(2.4, 1.0),   # M1
-    Point2f(3.6, 0.0),   # M2
-    Point2f(4.8, 0.0),   # Y
-]
+g_multi = @dag begin
+    W → A
+    W → M1
+    W → M2
+    W → Y
+    A → M1
+    A → M2
+    A → Y
+    M1 → M2
+    M1 → Y
+    M2 → Y
+    exposure = A
+    outcome = Y
+end
+id_multi = identify(g_multi, MediationQuery(:A, :Y, [:M1, :M2]; effect_kind = :interventional))
+for (name, pos) in zip(("W", "A", "M1", "M2", "Y"), ((0.0, 0.0), (1.2, 0.0), (2.4, 1.0), (3.6, 0.0), (4.8, 0.0)))
+    apply_command!(g_multi, MoveNode(NodeID(name), pos))
+end
 fig, _, _ = dagplot(g_multi;
-    layout = layout_multi,
     labels = ["W", "A", "M₁", "M₂", "Y"],
     color_by = :adjustment,
-    exposure = 2,
-    outcome = 5,
     adjustment = Set([1]),
     edge_routing = Dict(
         (1, 5) => CurvedEdge(bow = 0.18, side = :right),
@@ -463,19 +458,23 @@ for demonstrating graph structure.
 **Graph (path structure).** Highlight the `M₁` arm (via `M₂`) versus the direct `A → M₂` shortcut.
 
 ```@example rt-walk
-using Graphs, DAGMakie, CairoMakie
+using DAGMakie, CairoMakie
+nothing # hide
+```
 
-g_rt = DiGraph(4)
-add_edge!(g_rt, 1, 2); add_edge!(g_rt, 1, 3); add_edge!(g_rt, 1, 4)
-add_edge!(g_rt, 2, 3); add_edge!(g_rt, 2, 4); add_edge!(g_rt, 3, 4)
-layout_rt = [
-    Point2f(0.0, 0.0),   # A
-    Point2f(1.2, 1.0),   # M1
-    Point2f(2.4, 0.0),   # M2
-    Point2f(3.6, 0.0),   # Y
-]
+```@example rt-walk
+g_rt = @dag begin
+    A → M1
+    A → M2
+    A → Y
+    M1 → M2
+    M1 → Y
+    M2 → Y
+end
+for (name, pos) in zip(("A", "M1", "M2", "Y"), ((0.0, 0.0), (1.2, 1.0), (2.4, 0.0), (3.6, 0.0)))
+    apply_command!(g_rt, MoveNode(NodeID(name), pos))
+end
 fig, _, _ = dagplot(g_rt;
-    layout = layout_rt,
     labels = ["A", "M₁", "M₂", "Y"],
     edge_routing = Dict(
         (1, 2) => CurvedEdge(bow = 0.18),

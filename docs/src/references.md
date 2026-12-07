@@ -9,6 +9,8 @@ chapters and package docs stay aligned. Prefer DOIs when citing externally.
 
 - Pearl, J. (2001). Direct and indirect effects. In *UAI*. — key `pearl2001direct`
 
+- VanderWeele, T. J., Vansteelandt, S., & Robins, J. M. (2014). Effect decomposition in the presence of an exposure-induced mediator-outcome confounder. *Epidemiology*, *25*(2), 300–306. [doi:10.1097/EDE.0000000000000034](https://doi.org/10.1097/EDE.0000000000000034) — key `vanderweele2014effect`
+
 - VanderWeele, T. J. (2015). *Explanation in Causal Inference: Methods for Mediation and Interaction*. Oxford University Press. — key `vanderweele2015explanation`
 
 - Vansteelandt, S., & Daniel, R. M. (2017). Interventional effects for mediation analysis with multiple mediators. *Epidemiology*, *28*(2), 258–265. [doi:10.1097/EDE.0000000000000596](https://doi.org/10.1097/EDE.0000000000000596) — key `vansteelandt2017interventional`
@@ -19,7 +21,7 @@ chapters and package docs stay aligned. Prefer DOIs when citing externally.
 
 - Liu, R., Williams, N. T., Rudolph, K. E., & Díaz, I. (2024). General targeted machine learning for modern causal mediation analysis. arXiv:2408.14620. [doi:10.48550/arXiv.2408.14620](https://doi.org/10.48550/arXiv.2408.14620) — key `liu2024mediation`
 
-- Liu, R., Williams, N. T., Rudolph, K. E., & Díaz, I. (2025). crumble: A comprehensive framework for modern causal mediation analysis with intermediate confounding. arXiv:2604.09902. [doi:10.48550/arXiv.2604.09902](https://doi.org/10.48550/arXiv.2604.09902) — key `liu2025crumble`
+- Liu, R., Williams, N. T., Rudolph, K. E., & Díaz, I. (2026). crumble: A comprehensive framework for modern causal mediation analysis with intermediate confounding. arXiv:2604.09902. [doi:10.48550/arXiv.2604.09902](https://doi.org/10.48550/arXiv.2604.09902) — key `liu2026crumble`
 
 - Ham, D., Cheng, C., & Li, F. (2026). *Semiparametric causal mediation analysis in cluster-randomized trials with post-treatment confounding*. arXiv:2611.11903v1 (9 November 2026). [Paper](https://arxiv.org/abs/2611.11903); [doi:10.48550/arXiv.2611.11903](https://doi.org/10.48550/arXiv.2611.11903). Targets: equations (1)--(4); canonical scores: Theorem 2, equations (5)--(7); weighted intercept fluctuation: Appendix I.2. Preprint; key `ham2026cluster`.
 

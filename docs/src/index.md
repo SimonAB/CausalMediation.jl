@@ -87,18 +87,22 @@ Continuous-exposure interventional mediation under baseline confounding
 estimation uses `run_mediation`.
 
 ```@example home
-using CausalMediation, CausalTargeted, CausalDynamics, Graphs, StableRNGs
+using CausalMediation, CausalTargeted, CausalDynamics, DAGMakie, StableRNGs
+nothing # hide
+```
 
-# Graph: W=1, A=2, M=3, Y=4
-g = DiGraph(4)
-add_edge!(g, 1, 2); add_edge!(g, 1, 3); add_edge!(g, 1, 4)
-add_edge!(g, 2, 3); add_edge!(g, 2, 4); add_edge!(g, 3, 4)
-names = Dict(1 => :W, 2 => :A, 3 => :M, 4 => :Y)
+```@example home
+g = @dag begin
+    W → A
+    W → M
+    W → Y
+    A → M → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
 
-id = identify(
-    g, MediationQuery(:A, :Y, [:M]; effect_kind = :interventional);
-    node_names = names,
-)
+id = identify(g, MediationQuery(:A, :Y, [:M]; effect_kind = :interventional))
 id.strategy, id.adjustment, id.mediators, id.moc
 ```
 
