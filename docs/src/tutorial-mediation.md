@@ -38,25 +38,38 @@ well-defined interventions, conditional exchangeability, and treatment and
 mediator support for the contrasts. [Vansteelandt & Daniel (2017)](https://pmc.ncbi.nlm.nih.gov/articles/PMC5289540/)
 
 ```@example tutorial-mediation
-using CausalDynamics, CausalMediation, CausalTargeted, Graphs, StableRNGs
+using CausalDynamics, CausalMediation, CausalTargeted, DAGMakie, StableRNGs
+nothing # hide
+```
 
-W, A, M, Y = 1:4
-g = DiGraph(4)
-for (source, target) in ((W, A), (W, M), (W, Y), (A, M), (A, Y), (M, Y))
-    add_edge!(g, source, target)
+```@example tutorial-mediation
+study = @dag begin
+    W → A
+    W → M
+    W → Y
+    A → M → Y
+    A → Y
+    exposure = A
+    outcome = Y
 end
+(; graph, id_to_idx) = derive_graph(study)
+g = graph
+names = Dict(index => Symbol(id.value) for (id, index) in id_to_idx)
 query = MediationQuery(:A, :Y, [:M]; effect_kind = :interventional)
-id = identify(g, query; node_names = [:W, :A, :M, :Y])
+id = identify(g, query; node_names = names)
 @assert id.identifiable && id.adjustment == [:W] && isempty(id.moc)
 (adjustment = id.adjustment, mediators = id.mediators, moc = id.moc)
 ```
 
 ```@example tutorial-mediation
-using DAGMakie, CairoMakie # hide
-fig, _, _ = dagplot(g; # hide
-    layout = Point2f[(1.7, 2), (0, 0), (1.7, 0.65), (3.4, 0)], # hide
-    labels = ["W", "A", "M", "Y"], label_position = :inner, # hide
-    color_by = :adjustment, exposure = A, outcome = Y, adjustment = Set([W]), # hide
+using CairoMakie # hide
+for (name, position) in zip(("W", "A", "M", "Y"), # hide
+        ((1.7, 2.0), (0.0, 0.0), (1.7, 0.65), (3.4, 0.0))) # hide
+    apply_command!(study, MoveNode(NodeID(name), position)) # hide
+end # hide
+fig, _, _ = dagplot(study; # hide
+    label_position = :inner, color_by = :adjustment, # hide
+    adjustment = Set([id_to_idx[NodeID("W")]]), # hide
     figure_size = (490, 300), node_size = 30, arrow_size = 9, # hide
 ) # hide
 fig # hide
@@ -152,3 +165,19 @@ For the supported inference conditions and status codes, see the
 [estimation contract](api.md#Estimation). For a policy contrast where the question
 concerns the whole effect and no decomposition is required, see the
 [CausalTargeted policy tutorial](https://simonab.github.io/CausalTargeted.jl/dev/tutorial-policy/#Define-the-exposure-policies).
+
+## Inspect and revise the causal assumptions
+
+`study` remains an editable DAGMakie state. After loading Bonito,
+`dag_studio(study)` opens that same graph for inspecting conditioning choices
+and intervention previews. If the mediator or an omitted common cause changes,
+recompute the identification result and mediation specification in Julia.
+The Studio's direct/indirect display is not a replacement for the three
+interventional means defined here.
+
+```julia
+using Bonito
+server = dag_studio(study)
+# After inspecting the graph:
+close(server)
+```

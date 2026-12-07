@@ -25,7 +25,7 @@ makedocs(
         "Home" => "index.md",
         "Choosing an approach" => "orientation.md",
         "Tutorial" => "tutorial-mediation.md",
-        "Getting Started" => "getting-started.md",
+        "Worked examples" => "getting-started.md",
         "Guides" => [
             "Methods & estimators" => "methods.md",
             "Clustered mediation" => "cluster-mediation.md",

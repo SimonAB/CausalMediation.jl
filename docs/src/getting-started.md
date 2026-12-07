@@ -31,6 +31,11 @@ Load plotting backends when you want figures:
 using CausalMediation, CausalTargeted, CausalDynamics, Graphs, DAGMakie, CairoMakie
 ```
 
+In these interventional examples, the historical result fields `nde` and `nie`
+mean interventional direct and indirect contrasts. They do not imply natural
+effects. Aggregate contrast labels on the slimmer diagrams summarise the
+chosen decomposition; they are not structural coefficients for individual edges.
+
 Each walk-through uses a **full mediation DAG** for identification (adjust baseline
 confounders only; never treat the mediator as a good control), then a slimmer
 **estimand diagram** for path labels. Use [`edge_routing`](https://simonab.github.io/DAGMakie.jl/dev/api/)
@@ -38,7 +43,23 @@ confounders only; never treat the mediator as a good control), then a slimmer
 chord needs a bow (spine edges stay straight); skip chords on the baseline usually
 bow downward (`side = :right`), elevated forks upward.
 
+## Reading these examples
+
+For one analysis developed from the scientific question to its interpretation,
+begin with the [two-arm mediation contrast](tutorial-mediation.md). This page is a collection
+of worked examples for consulting as the design or estimand changes. Each named
+example starts a separate analysis; variables reused between examples do not
+represent one continuing cohort.
+
+```@contents
+Pages = ["getting-started.md"]
+Depth = 2
+```
+
 ## 1. Interventional mediation (NDE / NIE)
+
+The field names below refer to interventional direct and indirect effects, as
+defined in the [three-mean tutorial](tutorial-mediation.md).
 
 Implements interventional TE / NDE / NIE under MTP shifts following
 Vansteelandt & Daniel (2017,
@@ -170,8 +191,8 @@ using Graphs: edges, src, dst
 
 g_med, _ = mediation_graph(["A", "M", "Y"])
 elookup = Dict(
-    (1, 3) => "NDE\n$(round(d.nde; digits = 2))",
-    (1, 2) => "NIE\n$(round(d.nie; digits = 2))",
+    (1, 3) => "Direct\n$(round(d.nde; digits = 2))",
+    (1, 2) => "Indirect\n$(round(d.nie; digits = 2))",
 )
 fig, _, _ = dagplot_mediation(["A", "M", "Y"];
     elabels = structural_edge_labels(g_med, [
@@ -330,8 +351,8 @@ layout_eff = [
     Point2f(3.6, 0.0),   # Y
 ]
 elookup = Dict(
-    (1, 4) => "NDE\n$(round(d.nde; digits = 2))",
-    (1, 3) => "NIE\n$(round(d.nie; digits = 2))",
+    (1, 4) => "Direct\n$(round(d.nde; digits = 2))",
+    (1, 3) => "Indirect\n$(round(d.nie; digits = 2))",
 )
 fig, _, _ = dagplot(g_eff;
     layout = layout_eff,
@@ -477,14 +498,18 @@ parametric hierarchical Bayesian route (`fit_bayesian_cluster_mediation` /
 
 Targets, runnable examples, assumptions, diagnostics, and inference limits are
 documented on the dedicated page: [Clustered mediation](cluster-mediation.md).
-See also [Methods — Clustered mediation](methods.md#clustered-mediation).
+See also [Methods — Clustered mediation](methods.md).
 
 ## 7. Natural, organic, and controlled direct effects (no `moc`)
 
 When there is **no** exposure-induced mediator–outcome confounder (`moc` is
 empty), natural direct and indirect effects (`NaturalMediation`; Robins &
 Greenland, 1992; Pearl, 2001) and organic effects (`OrganicMediation`; Lok,
-2015) are admissible alongside interventional effects. When you can set the
+2015) pass the package’s intermediate-confounding gate alongside interventional
+effects. An empty `moc` is not sufficient for causal identification: natural
+effects additionally require their cross-world assumptions, and organic effects
+require the assumptions of the specified organic intervention. Absence of a
+recorded confounder does not establish absence of confounding. When you can set the
 mediator to a specific constant value (for example, holding a hormone level at
 `0.0`), `ControlledDirect` estimates the controlled direct effect (VanderWeele,
 2015).
@@ -606,4 +631,3 @@ See [Methods](methods.md) and [Naming](naming.md).
 
 CausalTargeted no longer exports legacy `run_crumble_*` mediation façades.
 Use `using CausalMediation` and `run_mediation` directly in new code.
-
