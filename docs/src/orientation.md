@@ -20,6 +20,10 @@ colliders, see [CausalDynamics.jl](https://simonab.github.io/CausalDynamics.jl/d
 | **Estimate total effects** | What is the overall effect of shifting an exposure? | [CausalTargeted.jl](https://simonab.github.io/CausalTargeted.jl/dev/) |
 | **Decompose pathways** | How much of the effect acts directly versus through an intermediate trait or mechanism? | **CausalMediation.jl** (this package) |
 
+### Role in the CDCS strata
+
+`CausalMediation.jl` owns **Observable L2 and L3** pathway decomposition within the CDCS three-stratum architecture. It consumes `MediationQuery` and `IdentificationResult` certificates from `CausalDynamics.jl` to determine which mediation estimands are structurally admissible before any estimator runs. In particular, it separates **L3 `NaturalMediation`** (which relies on cross-world assumptions and fails under recanting twins) from **L2 `InterventionalMediation`** (with `moc`) and `ControlledDirect` effects, which remain identified under intermediate confounding. For the conceptual treatment of strata and causal levels, see [*Causal Dynamics of Complex Systems*](https://simonab.github.io/causal-dynamics-book/) and the [Strata × PCH × Packages](https://github.com/SimonAB/causal-dynamics-book/blob/main/packages/DESIGN_PRINCIPLES.md#strata--pch--packages) map.
+
 ## What mediation analysis asks (in plain terms)
 
 Suppose an exposure ``A`` (for example, parasite load, diet, or vaccination)
