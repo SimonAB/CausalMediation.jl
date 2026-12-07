@@ -66,7 +66,8 @@ Graph / CDM (CausalDynamics) ──▶ IdentificationResult ──┬──▶ M
 |---------|------|
 | [CausalDynamics.jl](https://simonab.github.io/CausalDynamics.jl/dev/) | `MediationQuery`, `identify`, `IdentificationResult.moc` |
 | [CausalTargeted.jl](https://simonab.github.io/CausalTargeted.jl/dev/) | SL, `ShiftPolicy`, LMTP |
-| [DAGMakie.jl](https://simonab.github.io/DAGMakie.jl/dev/) | Optional DAG figures |
+| [DAGMakie.jl](https://simonab.github.io/DAGMakie.jl/dev/) | Optional DAG figures and base `dag_studio` |
+| [CausalWorkbench.jl](https://simonab.github.io/CausalWorkbench.jl/dev/) | Interactive browser workbench extending `dag_studio` (temporal unrolling, simulation, data falsification, certified LMTP) |
 | [TMLE.jl](https://github.com/TARGENE/TMLE.jl) | Point-treatment CM / ATE (not mediation) |
 
 ## What is distinctive here

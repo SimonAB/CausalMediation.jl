@@ -157,7 +157,8 @@ Related software: R [`crumble`](https://cran.r-project.org/package=crumble),
 Python [Ananke](https://github.com/UH-CAnD3/ananke);
 Julia [CausalDynamics.jl](https://github.com/SimonAB/CausalDynamics.jl),
 [CausalTargeted.jl](https://github.com/SimonAB/CausalTargeted.jl),
-[DAGMakie.jl](https://github.com/SimonAB/DAGMakie.jl).
+[DAGMakie.jl](https://github.com/SimonAB/DAGMakie.jl),
+[CausalWorkbench.jl](https://github.com/SimonAB/CausalWorkbench.jl).
 
 ## License
 

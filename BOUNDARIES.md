@@ -31,6 +31,11 @@
 
 - Graphs, `MediationQuery` / `identify`, certificates (`moc`, effect kind)
 
+## DAGMakie.jl / CausalWorkbench.jl
+
+- `DAGMakie.jl` owns static causal diagram figures, editable `DAGState`, and the base Bonito studio (`dag_studio`)
+- `CausalWorkbench.jl` extends `dag_studio(...)` with temporal unrolling, shared-`U` simulation, data falsification, certified LMTP, Quarto widgets, Tailscale rooms, and MCP; mediation estimation algorithms remain here
+
 ## Missingness
 
 - Reuse CausalTargeted `handle_missing_data` on grids / scalar / PPL bootstrap;
