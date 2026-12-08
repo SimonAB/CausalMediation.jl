@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-08
+
 ### Changed
 
 - Allow CausalDynamics 0.8 and CausalTargeted 0.9 alongside the previously supported companion versions.
