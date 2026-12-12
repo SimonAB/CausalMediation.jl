@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-12
+
+### Changed
+
+- Require Julia 1.13+, CausalDynamics 0.9, and CausalTargeted 0.9.
+- Run Lux Riesz extension tests in CI; keep a core-only job that verifies
+  the extension remains unloaded.
+
 ## [0.3.4] - 2026-12-08
 
 ### Changed

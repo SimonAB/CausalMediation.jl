@@ -161,9 +161,10 @@ const _CORE_ONLY = get(ENV, "CAUSALMEDIATION_CORE_ONLY", "0") == "1"
         @test riesz_available() == false
         @test_throws ErrorException fit_riesz_representer(randn(10, 2), randn(10))
     end
-    if !_CORE_ONLY && Base.find_package("Lux") !== nothing
+    if !_CORE_ONLY
         @eval using Lux
         @testset "riesz Lux extension" begin
+            @test Base.get_extension(CausalMediation, :CausalMediationLuxExt) !== nothing
             @test riesz_available() == true
             rng_r = StableRNG(707)
             X_r = randn(rng_r, 80, 3)

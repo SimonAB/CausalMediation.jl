@@ -84,7 +84,7 @@ spec = MediationSpec(:A, :Y; mediators = [:M], covariates = [:W], moc = [:L])
 
 ## Testing and validation
 
-CI develops tip CausalDynamics and CausalTargeted so `RepresentationSpec` and nuisance APIs match the stack; `Pkg.test()` on Julia **1.13** is the merge gate. Julia **1.12** remains within the declared compatibility range. Full-stack stress with real cohorts lives in CausalTargeted (see links below).
+CI develops tip CausalDynamics and CausalTargeted so `RepresentationSpec` and nuisance APIs match the stack; `Pkg.test()` on Julia **1.13** is the merge gate. The current development version requires Julia **1.13+**, CausalDynamics **0.9.x**, and CausalTargeted **0.9.x**. CI also runs the Lux Riesz extension tests, alongside a core-only job that verifies the extension remains unloaded. Full-stack stress with real cohorts lives in CausalTargeted (see links below).
 
 | Guardrail | What we exercise | Where |
 |-----------|------------------|-------|

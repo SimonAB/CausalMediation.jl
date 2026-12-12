@@ -19,6 +19,8 @@ CausalTargeted = {url = "https://github.com/SimonAB/CausalTargeted.jl.git"}
 DAGMakie = {rev = "main", url = "https://github.com/SimonAB/DAGMakie.jl.git"}
 
 [compat]
+CausalDynamics = "0.9"
+CausalTargeted = "0.9"
 CairoMakie = "0.13, 0.14, 0.15"
 Documenter = "1"
 DataFrames = "1"
@@ -27,4 +29,4 @@ Graphs = "1"
 Makie = "=0.24.8"
 Random = "1"
 StableRNGs = "1"
-julia = "1.12, 1.13"
+julia = "1.13"
