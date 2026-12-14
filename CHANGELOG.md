@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-14
+
+### Changed
+
+- Allow CausalDynamics 0.10 alongside 0.9. The estimators and their defaults are unchanged.
+
 ## [0.3.5] - 2026-12-12
 
 ### Changed
