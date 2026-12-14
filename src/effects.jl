@@ -8,20 +8,30 @@ controlled direct, and reserved compatibility labels).
 """
 abstract type MediationEffect end
 
-"""Interventional (randomised intermediate) mediation — RI / Vansteelandt–Daniel."""
+"""Interventional (randomised intermediate) mediation — RI
+([Vansteelandt & Daniel 2017](https://doi.org/10.1097/EDE.0000000000000596));
+for exposure-induced mediator–outcome confounding (`moc`), see
+[VanderWeele, Vansteelandt & Robins 2014](https://doi.org/10.1097/EDE.0000000000000034)."""
 struct InterventionalMediation <: MediationEffect end
 
-"""Natural direct/indirect effects (Pearl / Robins–Greenland); requires empty `moc`."""
+"""Natural direct/indirect effects
+([Pearl 2001](https://ftp.cs.ucla.edu/pub/stat_ser/r290-l.pdf);
+[Robins & Greenland 1992](https://doi.org/10.1097/00001648-199203000-00013));
+requires empty `moc`."""
 struct NaturalMediation <: MediationEffect end
 
-"""Organic direct/indirect effects (Lok 2015)."""
+"""Organic direct/indirect effects ([Lok 2016](https://doi.org/10.1002/sim.6990))."""
 struct OrganicMediation <: MediationEffect end
 
-"""Reserved compatibility type; path-specific estimation is not implemented."""
+"""Reserved compatibility type; path-specific estimation is not implemented.
+For identifiability and the recanting-witness criterion, see
+[Avin, Shpitser & Pearl 2005](https://www.ijcai.org/proceedings/2005/100)."""
 struct RecantingTwinMediation <: MediationEffect end
 
 """
-Controlled direct effect with continuous mediators fixed at `m`.
+Controlled direct effect with continuous mediators fixed at `m`
+([Pearl 2001](https://ftp.cs.ucla.edu/pub/stat_ser/r290-l.pdf);
+[Robins & Greenland 1992](https://doi.org/10.1097/00001648-199203000-00013)).
 
 Estimation supports cross-fitted outcome-regression `estimator=:plugin` only;
 it does not return inferential standard errors or confidence limits. Empty
@@ -204,7 +214,9 @@ end
 """
     assert_natural_admissible!(spec)
 
-Refuse natural effects when intermediate confounders (`moc`) are present.
+Refuse natural effects when intermediate confounders (`moc`) are present
+(cross-world identification issues in the presence of exposure-induced mediator–outcome confounding;
+[VanderWeele, Vansteelandt & Robins 2014](https://doi.org/10.1097/EDE.0000000000000034)).
 """
 function assert_natural_admissible!(spec::MediationSpec)
     if spec.effect isa NaturalMediation && !isempty(spec.moc)

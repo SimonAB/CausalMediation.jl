@@ -1,10 +1,11 @@
-"""Organic mediation effects (Lok 2015)."""
+"""Organic mediation effects ([Lok 2016](https://doi.org/10.1002/sim.6990))."""
 
 """
     _organic_effects(...) -> (est, se, ic)
 
 Organic direct/indirect effects: keep the observed mediator under the natural
-treatment law while shifting the treatment in the outcome regression (Lok).
+treatment law while shifting the treatment in the outcome regression
+([Lok 2016](https://doi.org/10.1002/sim.6990)).
 Implemented as a one-step correction of the interventional decomposition with
 ρ ≡ 1 on the NDE branch (mediator density held at the observational law).
 """
