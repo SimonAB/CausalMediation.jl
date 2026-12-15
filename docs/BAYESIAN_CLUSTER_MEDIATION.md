@@ -86,3 +86,57 @@ Causal targets follow Ham, Cheng & Li (2026), *Semiparametric causal mediation
 analysis in cluster-randomized trials with post-treatment confounding*,
 [arXiv:2611.11903](https://arxiv.org/abs/2611.11903). Structured Gaussian VI
 follows Nolan, Menictas & Wand (2020), *JMLR* 21(18).
+
+## 6. Calibration and nonlinear-limit evidence
+
+Reproducible Monte Carlo calibration via
+[`scripts/stress_harness/run_bayesian_calibration_suite.jl`](../../../scripts/stress_harness/run_bayesian_calibration_suite.jl)
+(`n_reps = 20`, `n_draws = 4000`, `seed = 20261215`, $K = 40$ clusters with
+$N_k \in \{4, 5, 6\}$, `weighting = :cluster`, `correction = :none`, explicit
+`ClusterGaussianPrior` with `covariance = 10I`, `residual_shape = 2.0`,
+`residual_scale = 0.5`, `cluster_shape = 2.0`, `cluster_scale = 0.25`):
+
+```bash
+julia --project=. --threads=auto scripts/stress_harness/run_bayesian_calibration_suite.jl
+```
+
+| Scenario (all $K = 40$, $100\%$ VI convergence) | Effect | Bias | RMSE | 95% Cov | Mean width |
+| --- | --- | ---: | ---: | ---: | ---: |
+| M1: Well-specified linear Gaussian (`outcome_degree = 1`) | `ide` | $-0.0086$ | $0.2367$ | $95.0\%$ ($20/20$) | $1.0625$ |
+| M1: Well-specified linear Gaussian (`outcome_degree = 1`) | `iie` | $+0.0543$ | $0.3199$ | $90.0\%$ ($20/20$) | $1.1084$ |
+| M1: Well-specified linear Gaussian (`outcome_degree = 1`) | `iime` | $+0.0013$ | $0.1534$ | $95.0\%$ ($20/20$) | $0.5423$ |
+| M1: Well-specified linear Gaussian (`outcome_degree = 1`) | `isme` | $+0.0530$ | $0.2035$ | $95.0\%$ ($20/20$) | $0.8133$ |
+| M1: Well-specified linear Gaussian (`outcome_degree = 1`) | `stochastic_total` / `te` | $+0.0457$ | $0.2032$ | $100.0\%$ ($20/20$) | $0.8442$ |
+| M2: Misspecified quadratic $M$ in $Y$ (working `outcome_degree = 1`) | `ide` | $-0.8961$ | $0.9776$ | $35.0\%$ ($20/20$) | $1.5852$ |
+| M2: Misspecified quadratic $M$ in $Y$ (working `outcome_degree = 1`) | `iie` | $+0.7947$ | $1.0197$ | $65.0\%$ ($20/20$) | $2.0486$ |
+| M2: Misspecified quadratic $M$ in $Y$ (working `outcome_degree = 1`) | `iime` | $+0.7389$ | $0.8893$ | $45.0\%$ ($20/20$) | $1.3907$ |
+| M2: Misspecified quadratic $M$ in $Y$ (working `outcome_degree = 1`) | `isme` | $+0.0557$ | $0.2280$ | $100.0\%$ ($20/20$) | $1.1362$ |
+| M2: Misspecified quadratic $M$ in $Y$ (working `outcome_degree = 1`) | `stochastic_total` / `te` | $-0.1015$ | $0.3258$ | $90.0\%$ ($20/20$) | $1.4399$ |
+| M3: Quadratic $M$ in $Y$ with matching basis (`outcome_degree = 2`) | `ide` | $+0.3475$ | $0.7083$ | $100.0\%$ ($20/20$) | $3.2730$ |
+| M3: Quadratic $M$ in $Y$ with matching basis (`outcome_degree = 2`) | `iie` | $-0.2444$ | $0.6160$ | $100.0\%$ ($20/20$) | $3.0927$ |
+| M3: Quadratic $M$ in $Y$ with matching basis (`outcome_degree = 2`) | `iime` | $-0.1532$ | $0.4211$ | $95.0\%$ ($20/20$) | $1.7668$ |
+| M3: Quadratic $M$ in $Y$ with matching basis (`outcome_degree = 2`) | `isme` | $-0.0912$ | $0.4064$ | $95.0\%$ ($20/20$) | $2.0705$ |
+| M3: Quadratic $M$ in $Y$ with matching basis (`outcome_degree = 2`) | `stochastic_total` | $+0.1031$ | $0.3636$ | $100.0\%$ ($20/20$) | $1.5696$ |
+| M3: Quadratic $M$ in $Y$ with matching basis (`outcome_degree = 2`) | `te` | $+0.0954$ | $0.3497$ | $100.0\%$ ($20/20$) | $1.5008$ |
+
+### Failure-regime guidance
+
+- **Quadratic mediator–outcome misspecification breaks path decomposition:**
+  In M2, omitting $0.45 M_{kj}^2 + 0.35 A_k M_{kj}^2 + 0.20 M_{kj}\bar M_{k,-j}$
+  from the working `outcome_degree = 1` model leaves total-effect coverage at
+  $90.0\%$ (`bias = -0.1015`), yet severely misallocates direct vs indirect
+  effects (`ide` bias $-0.8961$, coverage $35.0\%$; `iie` bias $+0.7947$,
+  coverage $65.0\%$; `iime` bias $+0.7389$, coverage $45.0\%$). Because
+  $\mathbb{E}[M_{kj}^2] = \mu_{M,kj}^2 + \operatorname{Var}(M_{kj})$, total-effect
+  calibration alone does not protect direct/indirect path inference.
+- **High-dimensional variance–shrinkage trade-off in `outcome_degree = 2`:**
+  Switching to `outcome_degree = 2` (M3) restores $95\%$–$100\%$ empirical
+  coverage across all six effects, but expands the outcome design to $p_y = 72$
+  parameters at $K = 40$ ($N \approx 200$). With diffuse `10I` priors, interval
+  widths roughly double to triple ($3.2730$ for `ide`, $3.0927$ for `iie`) and
+  regularisation bias persists ($+0.3475$ for `ide`, $-0.2444$ for `iie`); use
+  explicit shrinkage priors on the treatment-interaction block when $K$ is modest.
+- **Residual parametric limits:** Both `outcome_degree = 1` and `2` assume
+  additive homoskedastic Gaussian errors in $Z$, $M$, and $Y$ and at most
+  quadratic polynomial structure in $Y$; higher-order mediator nonlinearities
+  or heteroskedastic post-treatment confounding are outside the model contract.
