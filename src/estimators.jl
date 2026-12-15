@@ -4,9 +4,10 @@
     _interventional_effects(...) -> (est, se, ic)
 
     Cross-fitted interventional TE / NDE / NIE point estimates. EIF standard
-    errors are supported only for static binary treatment arms with empty `moc`
-    and uniform observation weights. Other paths retain point estimates and
-    mark inferential standard errors unavailable.
+    errors are supported for static binary treatment arms (with empty or
+    nonempty `moc`), uniform observation weights, one-step estimation, and
+    `weight_truncation=false`. Other paths retain point estimates and mark
+    inferential standard errors unavailable.
 """
 function _interventional_effects(
     df::DataFrame,
@@ -60,7 +61,7 @@ function _interventional_effects(
     )
     base_inference_status = weight_truncation && inference_status === :truncated_weights ? :available : inference_status
     if !weight_truncation && base_inference_status ∉ (:available, :trivial)
-        throw(ArgumentError("weight_truncation=false is supported only for static binary one-step mediation with empty moc and uniform observation weights; got $base_inference_status"))
+        throw(ArgumentError("weight_truncation=false is supported only for static binary one-step interventional mediation with uniform observation weights; got $base_inference_status"))
     end
     psi_te = zeros(n)
     psi_nde = zeros(n)
@@ -123,34 +124,12 @@ function _interventional_effects(
             σ_z = fold_cache.sigma_z[fi]
         end
 
-        Q̄00, Q̄10, Q̄11 = _nested_mediator_outcome_means(
-            ols_y, block, adjust, mediators, med_models, σ_m, med_parents, trt,
-            a0, a1, n_mc, rng;
-            moc = moc, moc_models = moc_models, σ_z = σ_z, moc_parents = moc_parents,
-            adjust_schema = adjust_schema, med_parents_schema = med_parents_schema,
-            moc_parents_schema = moc_parents_schema,
-        )
         Q_obs = _predict_sl(ols_y, block, adjust; treatment = trt, schema = adjust_schema)
-        Q_a0_M = _predict_sl(ols_y, block, adjust; treatment = trt, treatment_values = a0, schema = adjust_schema)
-        Q_a1_M = _predict_sl(ols_y, block, adjust; treatment = trt, treatment_values = a1, schema = adjust_schema)
-
-        μ0 = hcat([
-            _predict_sl(mm, block, med_parents; treatment = trt, treatment_values = a0, schema = med_parents_schema)
-            for mm in med_models
-        ]...)
-        μ1 = hcat([
-            _predict_sl(mm, block, med_parents; treatment = trt, treatment_values = a1, schema = med_parents_schema)
-            for mm in med_models
-        ]...)
+        m_obs = hcat([Float64.(block[!, m]) for m in mediators]...)
         μ_obs = hcat([
             _predict_sl(mm, block, med_parents; treatment = trt, schema = med_parents_schema)
             for mm in med_models
         ]...)
-        m_obs = hcat([Float64.(block[!, m]) for m in mediators]...)
-        ρ0 = organic ? ones(length(test_idx)) :
-            mediator_density_ratio_vs_obs(m_obs, μ0, μ_obs, σ_m; trunc = weight_truncation ? 5.0 : nothing)
-        ρ1 = organic ? ones(length(test_idx)) :
-            mediator_density_ratio_vs_obs(m_obs, μ1, μ_obs, σ_m; trunc = weight_truncation ? 5.0 : nothing)
 
         if binary_a
             Xw = design_matrix(covar_schema, train)
@@ -187,58 +166,128 @@ function _interventional_effects(
             H0 = truncate_weights(H0_raw; trunc = 10.0)
         end
 
-        if estimator === :plugin
-            nde = Q̄10 .- Q̄00
-            nie = Q̄11 .- Q̄10
-            te = nde .+ nie
-        elseif binary_a
-            # Full two-stage EIF for static binary arms and empty moc. The
-            # H_am mediator-stage score is required by the target functional.
-            ic10 = eif_psi_interventional(Q̄10, Q_a1_M, Q_obs, y_te, H1, H0, ρ0)
-            ic00 = eif_psi_interventional(Q̄00, Q_a0_M, Q_obs, y_te, H0, H0, ρ0)
-            ic11 = eif_psi_interventional(Q̄11, Q_a1_M, Q_obs, y_te, H1, H1, ρ1)
-            parts = decompose_mediation_eif(ic10, ic00, ic11)
-            nde, nie, te = parts.nde, parts.nie, parts.te
-            if estimator === :tmle
-                resid = y_te .- Q_obs
-                H_nde = H1 .* ρ0 .- H0 .* ρ0
-                H_nie = H1 .* (ρ1 .- ρ0)
-                d_nde = sum(abs2, H_nde)
-                d_nie = sum(abs2, H_nie)
-                if d_nde > 1e-12
-                    ε_nde = clamp(sum(H_nde .* resid) / d_nde, -5.0, 5.0)
-                    nde = (Q̄10 .- Q̄00) .+ ε_nde .* H_nde
-                end
-                if d_nie > 1e-12
-                    ε_nie = clamp(sum(H_nie .* resid) / d_nie, -5.0, 5.0)
-                    nie = (Q̄11 .- Q̄10) .+ ε_nie .* H_nie
-                end
+        if !isempty(moc)
+            comp = _interventional_moc_components(
+                ols_y, block, adjust, mediators, med_models, σ_m, med_parents,
+                moc, moc_models, σ_z, moc_parents, trt, a0, a1, n_mc, rng;
+                adjust_schema = adjust_schema,
+                med_parents_schema = med_parents_schema,
+                moc_parents_schema = moc_parents_schema,
+                m_obs = m_obs,
+                μ_obs = μ_obs,
+                factor_treatment = false,
+                organic = organic,
+                compute_ratios = (estimator !== :plugin),
+                trunc = weight_truncation ? 5.0 : nothing,
+            )
+            Q̄00, Q̄10, Q̄11 = comp.Q̄00, comp.Q̄10, comp.Q̄11
+            ρ0, ρ1 = comp.ρ0, comp.ρ1
+            if estimator === :plugin
+                nde = Q̄10 .- Q̄00
+                nie = Q̄11 .- Q̄10
                 te = nde .+ nie
+            else
+                H_am0 = base_inference_status === :available ? H0 : zero.(H0)
+                H_am1 = base_inference_status === :available ? H1 : zero.(H1)
+                ic10 = eif_psi_interventional(Q̄10, comp.Q_ym10, comp.Q_z_a1_M, Q_obs, y_te, H1, H_am0, ρ0)
+                ic00 = eif_psi_interventional(Q̄00, comp.Q_ym00, comp.Q_z_a0_M, Q_obs, y_te, H0, H_am0, ρ0)
+                ic11 = eif_psi_interventional(Q̄11, comp.Q_ym11, comp.Q_z_a1_M, Q_obs, y_te, H1, H_am1, ρ1)
+                parts = decompose_mediation_eif(ic10, ic00, ic11)
+                nde, nie, te = parts.nde, parts.nie, parts.te
+                if estimator === :tmle
+                    resid = y_te .- Q_obs
+                    H_nde = H1 .* ρ0 .- H0 .* ρ0
+                    H_nie = H1 .* (ρ1 .- ρ0)
+                    d_nde = sum(abs2, H_nde)
+                    d_nie = sum(abs2, H_nie)
+                    if d_nde > 1e-12
+                        ε_nde = clamp(sum(H_nde .* resid) / d_nde, -5.0, 5.0)
+                        nde = (Q̄10 .- Q̄00) .+ ε_nde .* H_nde
+                    end
+                    if d_nie > 1e-12
+                        ε_nie = clamp(sum(H_nie .* resid) / d_nie, -5.0, 5.0)
+                        nie = (Q̄11 .- Q̄10) .+ ε_nie .* H_nie
+                    end
+                    te = nde .+ nie
+                end
             end
         else
-            # Preserve the existing continuous-policy point estimator. Its
-            # quantile-clamped policy does not meet the static-arm EIF contract.
-            resid = y_te .- Q_obs
-            zeros_h = zero.(H1)
-            ic10 = eif_psi_interventional(Q̄10, Q_a1_M, Q_obs, y_te, H1, zeros_h, ρ0)
-            ic00 = eif_psi_interventional(Q̄00, Q_a0_M, Q_obs, y_te, H0, zeros_h, ρ0)
-            ic11 = eif_psi_interventional(Q̄11, Q_a1_M, Q_obs, y_te, H1, zeros_h, ρ1)
-            parts = decompose_mediation_eif(ic10, ic00, ic11)
-            nde, nie, te = parts.nde, parts.nie, parts.te
-            if estimator === :tmle
-                H_nde = H1 .* ρ0 .- H0 .* ρ0
-                H_nie = H1 .* (ρ1 .- ρ0)
-                d_nde = sum(abs2, H_nde)
-                d_nie = sum(abs2, H_nie)
-                if d_nde > 1e-12
-                    ε_nde = clamp(sum(H_nde .* resid) / d_nde, -5.0, 5.0)
-                    nde = (Q̄10 .- Q̄00) .+ ε_nde .* H_nde
-                end
-                if d_nie > 1e-12
-                    ε_nie = clamp(sum(H_nie .* resid) / d_nie, -5.0, 5.0)
-                    nie = (Q̄11 .- Q̄10) .+ ε_nie .* H_nie
-                end
+            Q̄00, Q̄10, Q̄11 = _nested_mediator_outcome_means(
+                ols_y, block, adjust, mediators, med_models, σ_m, med_parents, trt,
+                a0, a1, n_mc, rng;
+                moc = moc, moc_models = moc_models, σ_z = σ_z, moc_parents = moc_parents,
+                adjust_schema = adjust_schema, med_parents_schema = med_parents_schema,
+                moc_parents_schema = moc_parents_schema,
+            )
+            Q_a0_M = _predict_sl(ols_y, block, adjust; treatment = trt, treatment_values = a0, schema = adjust_schema)
+            Q_a1_M = _predict_sl(ols_y, block, adjust; treatment = trt, treatment_values = a1, schema = adjust_schema)
+
+            μ0 = hcat([
+                _predict_sl(mm, block, med_parents; treatment = trt, treatment_values = a0, schema = med_parents_schema)
+                for mm in med_models
+            ]...)
+            μ1 = hcat([
+                _predict_sl(mm, block, med_parents; treatment = trt, treatment_values = a1, schema = med_parents_schema)
+                for mm in med_models
+            ]...)
+            ρ0 = organic ? ones(length(test_idx)) :
+                mediator_density_ratio_vs_obs(m_obs, μ0, μ_obs, σ_m; trunc = weight_truncation ? 5.0 : nothing)
+            ρ1 = organic ? ones(length(test_idx)) :
+                mediator_density_ratio_vs_obs(m_obs, μ1, μ_obs, σ_m; trunc = weight_truncation ? 5.0 : nothing)
+
+            if estimator === :plugin
+                nde = Q̄10 .- Q̄00
+                nie = Q̄11 .- Q̄10
                 te = nde .+ nie
+            elseif binary_a
+                # Full two-stage EIF for static binary arms and empty moc. The
+                # H_am mediator-stage score is required by the target functional.
+                ic10 = eif_psi_interventional(Q̄10, Q_a1_M, Q_obs, y_te, H1, H0, ρ0)
+                ic00 = eif_psi_interventional(Q̄00, Q_a0_M, Q_obs, y_te, H0, H0, ρ0)
+                ic11 = eif_psi_interventional(Q̄11, Q_a1_M, Q_obs, y_te, H1, H1, ρ1)
+                parts = decompose_mediation_eif(ic10, ic00, ic11)
+                nde, nie, te = parts.nde, parts.nie, parts.te
+                if estimator === :tmle
+                    resid = y_te .- Q_obs
+                    H_nde = H1 .* ρ0 .- H0 .* ρ0
+                    H_nie = H1 .* (ρ1 .- ρ0)
+                    d_nde = sum(abs2, H_nde)
+                    d_nie = sum(abs2, H_nie)
+                    if d_nde > 1e-12
+                        ε_nde = clamp(sum(H_nde .* resid) / d_nde, -5.0, 5.0)
+                        nde = (Q̄10 .- Q̄00) .+ ε_nde .* H_nde
+                    end
+                    if d_nie > 1e-12
+                        ε_nie = clamp(sum(H_nie .* resid) / d_nie, -5.0, 5.0)
+                        nie = (Q̄11 .- Q̄10) .+ ε_nie .* H_nie
+                    end
+                    te = nde .+ nie
+                end
+            else
+                # Preserve the existing continuous-policy point estimator. Its
+                # quantile-clamped policy does not meet the static-arm EIF contract.
+                resid = y_te .- Q_obs
+                zeros_h = zero.(H1)
+                ic10 = eif_psi_interventional(Q̄10, Q_a1_M, Q_obs, y_te, H1, zeros_h, ρ0)
+                ic00 = eif_psi_interventional(Q̄00, Q_a0_M, Q_obs, y_te, H0, zeros_h, ρ0)
+                ic11 = eif_psi_interventional(Q̄11, Q_a1_M, Q_obs, y_te, H1, zeros_h, ρ1)
+                parts = decompose_mediation_eif(ic10, ic00, ic11)
+                nde, nie, te = parts.nde, parts.nie, parts.te
+                if estimator === :tmle
+                    H_nde = H1 .* ρ0 .- H0 .* ρ0
+                    H_nie = H1 .* (ρ1 .- ρ0)
+                    d_nde = sum(abs2, H_nde)
+                    d_nie = sum(abs2, H_nie)
+                    if d_nde > 1e-12
+                        ε_nde = clamp(sum(H_nde .* resid) / d_nde, -5.0, 5.0)
+                        nde = (Q̄10 .- Q̄00) .+ ε_nde .* H_nde
+                    end
+                    if d_nie > 1e-12
+                        ε_nie = clamp(sum(H_nie .* resid) / d_nie, -5.0, 5.0)
+                        nie = (Q̄11 .- Q̄10) .+ ε_nie .* H_nie
+                    end
+                    te = nde .+ nie
+                end
             end
         end
 

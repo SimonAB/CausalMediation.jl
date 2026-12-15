@@ -271,10 +271,11 @@ const _CORE_ONLY = get(ENV, "CAUSALMEDIATION_CORE_ONLY", "0") == "1"
             policy_d0 = identity, policy_d1 = recode,
             effect = NaturalMediation(),
         )
-        @test_throws ArgumentError MediationSpec(
+        spec_moc = MediationSpec(
             :A, :Y; mediators = [:M], moc = [:L],
             policy_d0 = identity, policy_d1 = recode,
         )
+        @test spec_moc.moc == [:L]
 
         df_num, _ = CausalMediation.simulate_mediation(80; rng = StableRNG(60))
         spec_disc = MediationSpec(
@@ -331,6 +332,7 @@ const _CORE_ONLY = get(ENV, "CAUSALMEDIATION_CORE_ONLY", "0") == "1"
     include("test_representation_bridge.jl")
     include("test_semantic_paths.jl")
     include("test_review_regressions.jl")
+    include("test_mediation_moc_se.jl")
     if !_CORE_ONLY
         include("test_aqua.jl")
     end

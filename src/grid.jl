@@ -80,15 +80,17 @@ function run_mediation(
     catch
         (strategy = :unknown, rung = :L2, time_indexed = false)
     end
+    scales = _sensitivity_scales(spec, data)
+    scale_diag = scales === nothing ? NamedTuple() : scales
     return MediationResult(
         spec, est, se, ic,
-        (
+        merge((
             n_mc = n_mc,
             estimator = estimator,
             n_rows = nrow(table),
             missingness = miss_meta,
             inference_status = se.inference_status,
-        ),
+        ), scale_diag),
         table,
     )
 end
@@ -139,6 +141,7 @@ function _run_mediation_discrete(
     covar = isempty(extra_cols) ? copy(spec.covariates) : unique(vcat(spec.covariates, extra_cols))
     covar = columns_present(df, covar)
     mediators = columns_present(df, spec.mediators)
+    moc = columns_present(df, spec.moc)
     df = copy(df)
     df[!, trt] = string.(CausalTargeted.MediationSPI.factorise_treatment(df[!, trt]))
     a = collect(df[!, trt])
@@ -150,14 +153,16 @@ function _run_mediation_discrete(
     pos = discrete_positivity(a, a1)
     est, se, ic = _interventional_effects_discrete_a(
         df, spec.outcome, trt, covar, mediators, a0, a1, folds, rng;
-        learners = learners, n_mc = n_mc, estimator = estimator, ipcw_w = ipcw_w,
-        weight_truncation = weight_truncation,
+        learners = learners, n_mc = n_mc, estimator = estimator, moc = moc,
+        ipcw_w = ipcw_w, weight_truncation = weight_truncation,
     )
     table = _discrete_mediation_table(est, se; positivity = pos)
     attach_missingness_metadata!(table, miss.meta)
+    scales = _sensitivity_scales(spec, data)
+    scale_diag = scales === nothing ? NamedTuple() : scales
     return MediationResult(
         spec, est, se, ic,
-        (
+        merge((
             n_mc = n_mc,
             estimator = estimator,
             n_rows = nrow(table),
@@ -165,7 +170,7 @@ function _run_mediation_discrete(
             positivity = pos,
             missingness = miss.meta,
             inference_status = se.inference_status,
-        ),
+        ), scale_diag),
         table,
     )
 end

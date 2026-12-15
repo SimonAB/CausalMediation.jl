@@ -95,8 +95,7 @@ intermediate confounders (`moc`), shift policies, and effect family.
   on these post-treatment variables.
 - `policy_d0` / `policy_d1`: CausalTargeted `ShiftPolicy` (numeric MTP) or
   `DiscreteTreatmentPolicy` (factor recode). Both arms must be the same kind.
-  Discrete policies are interventional only, with continuous mediators and
-  empty `moc` in this version.
+  Discrete policies are interventional only, with continuous mediators.
 - `effect`: `InterventionalMediation()` by default
 
 See also [`plan_mediation`](@ref), [`run_mediation`](@ref), [`assumptions`](@ref).
@@ -163,9 +162,6 @@ function _assert_mediation_policies!(
         effect isa InterventionalMediation || throw(ArgumentError(
             "discrete treatment policies are supported only for InterventionalMediation; " *
             "got $(typeof(effect))",
-        ))
-        isempty(moc) || throw(ArgumentError(
-            "categorical-A interventional mediation does not yet support moc; got $moc",
         ))
     end
     return nothing

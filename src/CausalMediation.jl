@@ -52,6 +52,7 @@ include("eif_controlled.jl")
 include("mediation_grid.jl")
 include("estimators_discrete_a.jl")
 include("grid.jl")
+include("sensitivity.jl")
 include("diagnostics.jl")
 include("synthetic.jl")
 include("tmle3_mediation.jl")
@@ -83,6 +84,7 @@ export simulate_recanting_twin_mediation
 export simulate_categorical_a_mediation
 export TargetTrialMediation, TrialShiftPolicy, target_trial_mediation
 export fit_riesz_representer, riesz_available
+export mediation_sensitivity
 
 using PrecompileTools: @setup_workload, @compile_workload
 

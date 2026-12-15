@@ -35,6 +35,39 @@ function _predict_sl(
     return predict_super_learner(sl, X)
 end
 
+"""Predict from a Super Learner fit under a counterfactual treatment vector."""
+function _predict_under_treatment(
+    sl,
+    df::DataFrame,
+    cols::Vector{Symbol},
+    trt::Symbol,
+    a_val,
+    schema::CausalTargeted.CovariateSchema;
+    factor_treatment::Bool = false,
+)
+    if factor_treatment
+        cf = CausalTargeted.MediationSPI.counterfactual_frame(df, trt, collect(a_val))
+        return _predict_sl(sl, cf, cols; treatment = nothing, schema = schema)
+    end
+    return _predict_sl(sl, df, cols; treatment = trt, treatment_values = a_val, schema = schema)
+end
+
+"""Predict from a Super Learner fit under the observed treatment in `df`."""
+function _predict_observed(
+    sl,
+    df::DataFrame,
+    cols::Vector{Symbol},
+    trt::Symbol,
+    schema::CausalTargeted.CovariateSchema;
+    factor_treatment::Bool = false,
+)
+    return _predict_sl(
+        sl, df, cols;
+        treatment = factor_treatment ? nothing : trt,
+        schema = schema,
+    )
+end
+
 """Residual SD of a mediator regression on the training fold."""
 function _mediator_residual_sd(
     train::DataFrame,
@@ -75,12 +108,13 @@ function _mediation_inference_status(
     length(ipcw_w) == length(a0) || throw(ArgumentError("IPCW weight length must match treatment arms"))
     all(isequal.(a0, a1)) && return :trivial
     estimator === :onestep || return :unsupported_estimator
-    isempty(moc) || return :unsupported_moc
     organic && return :unsupported_estimand
     all(w -> isapprox(w, 1.0; atol = 1e-12, rtol = 0.0), ipcw_w) || return :unsupported_ipcw
-    all(isequal(x, first(a0)) for x in a0) || return :unsupported_policy
-    all(isequal(x, first(a1)) for x in a1) || return :unsupported_policy
-    (binary_treatment || factor_treatment) || return :unsupported_policy
+    static_arms = all(isequal(x, first(a0)) for x in a0) &&
+        all(isequal(x, first(a1)) for x in a1)
+    if !(static_arms && (binary_treatment || factor_treatment))
+        return isempty(moc) ? :unsupported_policy : :unsupported_moc
+    end
     if observed_treatment !== nothing
         observed = Set(observed_treatment)
         all(x -> x in observed, (first(a0), first(a1))) || return :unsupported_positivity
