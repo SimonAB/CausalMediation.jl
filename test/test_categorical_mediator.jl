@@ -32,6 +32,12 @@ using CausalTargeted: discrete_static_policy
     @test all(isfinite, one_step.se)
     @test effect_value(one_step, "NDE") ≈ 2.0 atol = 1e-8
     @test effect_value(one_step, "NIE") ≈ 1.3 atol = 0.15
+    overlap = metadata(one_step, "categorical_overlap")
+    @test overlap.reason === :none
+    @test overlap.arms == (0.0, 1.0)
+    @test overlap.mediator_levels == ["high", "low", "mid"]
+    @test sum(overlap.training_counts) == [40 240 120; 200 40 160]
+    @test overlap.weights.cross_arm.effective_sample_size >= overlap.limits.min_effective_sample_size
 
     factor = DataFrames.transform(df, :A => ByRow(a -> a == 0 ? "reference" : "active") => :A)
     spec = MediationSpec(:A, :Y; mediators = [:M], covariates = [:W],
@@ -46,6 +52,7 @@ using CausalTargeted: discrete_static_policy
     @test result.estimates.nde ≈ effect_value(one_step, "NDE") atol = 1e-8
     @test length(result.influence.te) == nrow(df)
     @test all(isfinite, result.influence.te)
+    @test result.diagnostics.categorical_overlap == metadata(result.table, "categorical_overlap")
     @test_throws ArgumentError mediation_sensitivity(result)
 
     capped = run_mediation(
@@ -54,6 +61,55 @@ using CausalTargeted: discrete_static_policy
     @test capped.se.inference_status === :truncated_weights
     @test isnan(capped.se.nie)
     @test all(isnan, capped.influence.nie)
+    @test capped.diagnostics.categorical_overlap.weights == result.diagnostics.categorical_overlap.weights
+
+    @testset "Overlap screening" begin
+        sparse = filter(row -> row.A == 0 || row.M != "low", df)
+        push!(sparse, (1, "low", "open", 3.0))
+        function one_step_fit(data; weight_truncation = false)
+            return run_mediation_scalar(data, :A, :Y; options..., estimator = :onestep,
+                weight_truncation, rng = StableRNG(913))
+        end
+        function check_refused(table, reason)
+            @test all(==("insufficient_overlap"), table.inference_status)
+            @test all(isnan, Matrix(table[:, [:estimate, :se, :lower, :upper]]))
+            diag = metadata(table, "categorical_overlap")
+            @test diag.reason === reason
+            return diag
+        end
+        diag = check_refused(one_step_fit(sparse), :sparse_training_cells)
+        @test sum(count[2, 2] for count in diag.training_counts) == 1
+        @test diag.weights === nothing
+        @test diag.squared_influence_share === nothing
+        check_refused(one_step_fit(sparse; weight_truncation = true), :sparse_training_cells)
+        check_refused(one_step_fit(filter(row -> row.A == 0, df)), :sparse_training_cells)
+
+        sparse_factor = filter(row -> row.A == "reference" || row.M != "low", factor)
+        failed = run_mediation(spec, sparse_factor; estimator = :onestep, folds = 2,
+            learners = (:glm,), weight_truncation = false, rng = StableRNG(913))
+        @test failed.se.inference_status === :insufficient_overlap
+        @test all(isnan, values(failed.estimates))
+        @test all(score -> all(isnan, score), values(failed.influence))
+        @test failed.diagnostics.categorical_overlap.reason === :sparse_training_cells
+        identical = MediationSpec(:A, :Y; mediators = [:M], covariates = [:W],
+            policy_d0 = discrete_static_policy("reference"),
+            policy_d1 = discrete_static_policy("reference"))
+        null_fit = run_mediation(identical, sparse_factor; estimator = :onestep,
+            folds = 2, learners = (:glm,), weight_truncation = false, rng = StableRNG(913))
+        @test null_fit.se.inference_status === :trivial
+        @test all(iszero, values(null_fit.estimates))
+        @test !haskey(null_fit.diagnostics, :categorical_overlap)
+
+        confounded = DataFrames.transform(df, :A => ByRow(string) => :W)
+        diag = check_refused(one_step_fit(confounded), :unstable_weights)
+        @test all(count -> minimum(count) >= diag.limits.min_training_count, diag.training_counts)
+        @test diag.weights.active.mean_weight < diag.limits.min_mean_weight
+
+        outlier = copy(df)
+        outlier.Y[1] += 1e6
+        diag = check_refused(one_step_fit(outlier), :concentrated_influence)
+        @test maximum(values(diag.squared_influence_share)) > diag.limits.max_squared_influence_share
+    end
 
     shift_grid = run_mediation_grid(
         df, :A, :Y; options..., deltas = [0.0, 1.0], shift_scale = "raw",

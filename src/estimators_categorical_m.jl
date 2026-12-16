@@ -44,9 +44,67 @@ function _categorical_mediator_frame(data, mediator)
     return result
 end
 
-_categorical_mediator_table!(table) = metadata!(
-    table, "mediator_support", :categorical; style = :note,
+function _categorical_mediator_table!(table, se = (;))
+    metadata!(table, "mediator_support", :categorical; style = :note)
+    if haskey(se, :categorical_overlap)
+        metadata!(table, "categorical_overlap", se.categorical_overlap; style = :note)
+    end
+    return table
+end
+
+const _CATEGORICAL_OVERLAP_LIMITS = (
+    min_training_count = 3,
+    min_effective_sample_size = 10.0,
+    min_mean_weight = 2 / 3,
+    max_mean_weight = 3.0,
+    max_squared_influence_share = 0.5,
 )
+
+function _categorical_fold_support(a, labels, arms, levels, test_folds)
+    arm_index = Dict(arm => i for (i, arm) in enumerate(arms))
+    level_index = Dict(level => i for (i, level) in enumerate(levels))
+    fold_counts = map(test_folds) do test_idx
+        counts = zeros(Int, length(arms), length(levels))
+        for i in test_idx
+            j = get(arm_index, a[i], 0)
+            j == 0 && continue
+            counts[j, level_index[labels[i]]] += 1
+        end
+        return counts
+    end
+    totals = sum(fold_counts)
+    return [totals - held_out for held_out in fold_counts]
+end
+
+function _categorical_weight_summary(weights)
+    all(isfinite, weights) || return (effective_sample_size = 0.0, mean_weight = Inf)
+    scale = maximum(weights)
+    iszero(scale) && return (effective_sample_size = 0.0, mean_weight = 0.0)
+    scaled = weights ./ scale
+    return (effective_sample_size = sum(scaled)^2 / sum(abs2, scaled),
+            mean_weight = mean(scaled) * scale)
+end
+
+function _categorical_influence_share(score)
+    all(isfinite, score) || return Inf
+    scale = maximum(abs, score)
+    iszero(scale) && return 0.0
+    scaled = score ./ scale
+    centred = scaled .- mean(scaled)
+    total = sum(abs2, centred)
+    return iszero(total) ? 0.0 : maximum(abs2, centred) / total
+end
+
+function _categorical_overlap_result(scores, ipcw_w, status, diagnostics)
+    if status === :insufficient_overlap
+        unavailable = (nde = NaN, nie = NaN, te = NaN)
+        influence = map(score -> fill(NaN, length(score)), scores)
+        return unavailable, merge(unavailable, (inference_status = status,
+                                                categorical_overlap = diagnostics)), influence
+    end
+    est, se, ic = _summarise_mediation_influence(values(scores)..., ipcw_w, status)
+    return est, merge(se, (categorical_overlap = diagnostics,)), ic
+end
 
 """Integrate predictions over independent Gaussian intermediate confounders."""
 function _categorical_marginalise_z(predict, frames, moc, models, σ, schema, n_mc, rng)
@@ -83,7 +141,7 @@ function _interventional_effects_categorical_m(
     ipcw_w === nothing && (ipcw_w = ones(n))
     factor_a = eltype(a) <: AbstractString
     a = factor_a ? a : Float64.(a)
-    if factor_a
+    if factor_a && estimator === :plugin
         all(in(Set(a)), Iterators.flatten((a0, a1))) || throw(ArgumentError(
             "categorical mediation treatment policies must assign observed levels",
         ))
@@ -94,7 +152,8 @@ function _interventional_effects_categorical_m(
         binary_treatment = !factor_a && all(in((0.0, 1.0)), a),
         weight_truncation = weight_truncation,
     )
-    if estimator === :onestep && status ∉ (:available, :truncated_weights, :trivial)
+    if estimator === :onestep &&
+       status ∉ (:available, :truncated_weights, :trivial, :unsupported_positivity)
         throw(ArgumentError(
             "categorical mediator one-step estimation requires supported static binary or factor arms and uniform weights; got $status",
         ))
@@ -109,6 +168,24 @@ function _interventional_effects_categorical_m(
     data[!, trt] = a
     labels = data[!, mediator]
     levels = sort!(unique(labels))
+    test_folds = crossfit_indices(n, min(n, folds), rng)
+    scores = (; nde, nie, te)
+    if estimator === :onestep
+        arms = (first(a0), first(a1))
+        counts = _categorical_fold_support(a, labels, arms, levels, test_folds)
+        limits = _CATEGORICAL_OVERLAP_LIMITS
+        diagnostics = (;
+            arms, mediator_levels = levels, training_counts = counts, limits,
+            weights = nothing, squared_influence_share = nothing, reason = :none,
+        )
+        if any(count -> minimum(count) < limits.min_training_count, counts)
+            return _categorical_overlap_result(
+                scores, ipcw_w, :insufficient_overlap,
+                merge(diagnostics, (reason = :sparse_training_cells,)),
+            )
+        end
+        weights = (reference = zeros(n), active = zeros(n), cross_arm = zeros(n))
+    end
     baseline = CausalTargeted.fit_covariate_schema(data, covar)
     parents = unique(vcat([trt], covar))
     schema_z = CausalTargeted.fit_covariate_schema(data, parents)
@@ -118,14 +195,16 @@ function _interventional_effects_categorical_m(
     y = Float64.(data[!, outcome])
     level_index = Dict(level => k for (k, level) in enumerate(levels))
 
-    for test_idx in crossfit_indices(n, folds, rng)
+    for test_idx in test_folds
         train_idx = CausalTargeted.MediationSPI.complement_indices(n, test_idx)
         train, block = data[train_idx, :], data[test_idx, :]
         labels_train = train[!, mediator]
-        length(unique(labels_train)) == length(levels) || throw(ArgumentError(
-            "every observed level of categorical mediator :$mediator must occur in each training fold",
-        ))
-        if factor_a
+        if estimator === :plugin
+            length(unique(labels_train)) == length(levels) || throw(ArgumentError(
+                "every observed level of categorical mediator :$mediator must occur in each training fold",
+            ))
+        end
+        if factor_a && estimator === :plugin
             fold_levels = Set(train[!, trt])
             all(in(fold_levels), Iterators.flatten((a0[test_idx], a1[test_idx]))) ||
                 throw(ArgumentError("a treatment policy level is absent from the training fold"))
@@ -169,24 +248,49 @@ function _interventional_effects_categorical_m(
         ψ11 = vec(sum(Q1 .* P1; dims = 2))
         if estimator === :onestep
             H0, H1 = _static_factor_arm_ratios(
-                a, first(a0), first(a1), W, train_idx, test_idx, rng;
-                trunc = weight_truncation ? 10.0 : nothing,
+                a, first(a0), first(a1), W, train_idx, test_idx, rng; trunc = nothing,
             )
             observed = [CartesianIndex(i, level_index[value]) for (i, value) in enumerate(block[!, mediator])]
             Q_obs = predict_super_learner(fit_y, design_matrix(schema_y, block))
-            p_obs = predict_p(block)[observed]
-            ρ0, ρ1 = P0[observed] ./ p_obs, P1[observed] ./ p_obs
+            # Only the (active outcome, reference mediator) score uses a cross-arm ratio.
+            active = findall(!iszero, H1)
+            ρ0 = ones(length(test_idx))
+            cells = observed[active]
+            ρ0[active] .= P0[cells] ./ P1[cells]
+            weights.reference[test_idx] = H0
+            weights.active[test_idx] = H1
+            weights.cross_arm[test_idx] = H1 .* ρ0
             if weight_truncation
-                ρ0, ρ1 = min.(ρ0, 5.0), min.(ρ1, 5.0)
+                H0, H1 = min.(H0, 10.0), min.(H1, 10.0)
+                ρ0 = min.(ρ0, 5.0)
             end
+            same_arm_ratio = ones(length(test_idx))
             y_obs = y[test_idx]
-            ψ00 = eif_psi_interventional(ψ00, Q0[observed], Q_obs, y_obs, H0, H0, ρ0)
+            ψ00 = eif_psi_interventional(ψ00, Q0[observed], Q_obs, y_obs, H0, H0, same_arm_ratio)
             ψ10 = eif_psi_interventional(ψ10, Q1[observed], Q_obs, y_obs, H1, H0, ρ0)
-            ψ11 = eif_psi_interventional(ψ11, Q1[observed], Q_obs, y_obs, H1, H1, ρ1)
+            ψ11 = eif_psi_interventional(ψ11, Q1[observed], Q_obs, y_obs, H1, H1, same_arm_ratio)
         end
         nde[test_idx] = ψ10 .- ψ00
         nie[test_idx] = ψ11 .- ψ10
         te[test_idx] = ψ11 .- ψ00
+    end
+    if estimator === :onestep
+        weight_summary = map(_categorical_weight_summary, weights)
+        influence_share = map(_categorical_influence_share, scores)
+        reason = if any(w -> w.effective_sample_size < limits.min_effective_sample_size ||
+                             !(limits.min_mean_weight <= w.mean_weight <= limits.max_mean_weight),
+                        values(weight_summary))
+            :unstable_weights
+        elseif any(>(limits.max_squared_influence_share), values(influence_share))
+            :concentrated_influence
+        else
+            :none
+        end
+        diagnostics = merge(diagnostics, (; weights = weight_summary,
+            squared_influence_share = influence_share, reason))
+        return _categorical_overlap_result(
+            scores, ipcw_w, reason === :none ? status : :insufficient_overlap, diagnostics,
+        )
     end
     return _summarise_mediation_influence(nde, nie, te, ipcw_w, status)
 end

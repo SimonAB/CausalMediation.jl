@@ -151,7 +151,36 @@ weights, `estimator=:onestep` uses the two-stage score with mediator
 **probability** ratios. The default cap withholds interval estimates. Set
 `weight_truncation=false` to request the uncapped influence-function
 standard errors. These require overlap and sufficiently accurate nuisance
-fits. Categorical mediation with `moc` provides plug-in point estimates.
+fits. [Díaz et al. (2021), Theorem 1](https://doi.org/10.1093/biomet/asaa085)
+
+Both capped and uncapped categorical one-step fits screen the whole decomposition
+for weak overlap before returning estimates. The training part of each fold must
+contain at least three observations in every requested treatment arm by observed
+mediator level cell. The screen then pools the uncapped correction weights over
+held-out observations. It checks the two inverse treatment probabilities
+weighted by their respective arm indicators, and the active-arm weight multiplied
+by the reference-to-active mediator probability ratio. Each vector must have an
+effective sample size of at least ten, computed as the square of the sum of the
+weights divided by the sum of their squares. Each mean weight must lie between
+two-thirds and three. Finally, no single row may contribute more than half of the
+sum of squared centred influence scores for any effect in the fitted
+decomposition. These thresholds are screening heuristics. Conditional positivity
+and the quality of the nuisance fits remain scientific and statistical assumptions.
+[Petersen et al. (2012)](https://doi.org/10.1177/0962280210386207)
+
+A failure returns `insufficient_overlap` and withholds NDE, NIE and TE estimates,
+standard errors, intervals and influence values. For a non-null one-step contrast,
+read the diagnostics with `DataFrames.metadata(table, "categorical_overlap")`.
+For a factor-treatment `MediationResult` they are also available as
+`result.diagnostics.categorical_overlap`. The `training_counts` matrices have
+rows in `arms` order and columns in `mediator_levels` order. `weights` reports
+`effective_sample_size` and `mean_weight` for the `reference`, `active` and
+`cross_arm` vectors. `squared_influence_share` reports the largest share for each
+effect. `reason` gives the first failed screen (`:sparse_training_cells`,
+`:unstable_weights` or `:concentrated_influence`) or `:none`. Weight and influence
+diagnostics are `nothing` when a sparse training cell prevents nuisance fitting.
+
+Categorical mediation with `moc` provides plug-in point estimates.
 Cross-fitting and missing-data handling use a single row per observation
 with no time-indexed censoring histories. `mediation_sensitivity` applies to
 continuous mediators.

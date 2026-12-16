@@ -20,6 +20,9 @@ Canonical mediation entry point. Dispatches on `spec.effect` and returns a
 Natural effects with nonempty `spec.moc` are refused by
 [`assert_natural_admissible!`](@ref). Discrete recode policies skip the δ-grid
 and return a one-contrast table (`delta = NaN`).
+
+Non-null categorical one-step contrasts include `diagnostics.categorical_overlap`.
+A failed overlap screen gives `:insufficient_overlap` and withholds the decomposition.
 """
 function run_mediation(
     spec::MediationSpec,
@@ -165,10 +168,17 @@ function _run_mediation_discrete(
         ipcw_w = ipcw_w, weight_truncation = weight_truncation,
     )
     table = _discrete_mediation_table(est, se; positivity = pos)
-    mediator === nothing || _categorical_mediator_table!(table)
+    mediator === nothing || _categorical_mediator_table!(table, se)
     attach_missingness_metadata!(table, miss.meta)
     scales = _sensitivity_scales(spec, data, table)
     scale_diag = scales === nothing ? NamedTuple() : scales
+    overlap_diag = if haskey(se, :categorical_overlap)
+        overlap = (categorical_overlap = se.categorical_overlap,)
+        se = (nde = se.nde, nie = se.nie, te = se.te, inference_status = se.inference_status)
+        overlap
+    else
+        NamedTuple()
+    end
     return MediationResult(
         spec, est, se, ic,
         merge((
@@ -179,7 +189,7 @@ function _run_mediation_discrete(
             positivity = pos,
             missingness = miss.meta,
             inference_status = se.inference_status,
-        ), scale_diag),
+        ), scale_diag, overlap_diag),
         table,
     )
 end
@@ -254,6 +264,9 @@ for non-null contrasts.
 mediator-ratio caps; capped static-arm fits report unavailable EIF inference.
 Set it to `false` for uncapped static binary or factor-arm one-step inference.
 The opt-out errors for non-static treatment policies and unsupported estimators.
+Categorical one-step fits report `"insufficient_overlap"` with unavailable
+estimates and intervals when the overlap screen fails. Inspect
+`metadata(table, "categorical_overlap")` for details on non-null one-step fits.
 """
 function run_mediation_scalar(
     data::DataFrame,
@@ -302,7 +315,7 @@ function run_mediation_scalar(
         weight_truncation = weight_truncation,
     )
     table = _result_table(est, se)
-    mediator === nothing || _categorical_mediator_table!(table)
+    mediator === nothing || _categorical_mediator_table!(table, se)
     attach_missingness_metadata!(table, miss.meta)
     return table
 end

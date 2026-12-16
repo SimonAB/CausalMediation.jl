@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The single categorical mediator one-step estimator checks training-fold
+  counts by arm and level, correction weights and influence concentration.
+  When support is inadequate, `insufficient_overlap` withholds the direct,
+  indirect and total effects together. Large opposing errors can cancel in
+  the total. Inspect `DataFrames.metadata(table, "categorical_overlap")` for
+  the scalar fit or `diagnostics.categorical_overlap` for the grid.
+  These are empirical safeguards. Plug-in estimates are unchanged.
+
 ## [0.3.7] - 2026-12-16
 
 ### Added

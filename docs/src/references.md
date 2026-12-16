@@ -27,6 +27,8 @@ chapters and package docs stay aligned. Prefer DOIs when citing externally.
 
 - Díaz, I., Hejazi, N. S., Rudolph, K. E., & van der Laan, M. J. (2021). [Nonparametric efficient causal mediation with intermediate confounders](https://doi.org/10.1093/biomet/asaa085). *Biometrika*, 108, 627–641. See the [2024 correction](https://academic.oup.com/biomet/article/111/2/723/7641554).
 
+- Petersen, M. L., Porter, K. E., Gruber, S., Wang, Y., & van der Laan, M. J. (2012). Diagnosing and responding to violations in the positivity assumption. *Statistical Methods in Medical Research*, *21*(1), 31–54. [doi:10.1177/0962280210386207](https://doi.org/10.1177/0962280210386207) — key `petersen2012positivity`
+
 - Imai, K., Keele, L., & Yamamoto, T. (2010). [Identification, inference and sensitivity analysis for causal mediation effects](https://doi.org/10.1214/10-STS321). *Statistical Science*, 25, 51–71. Key `imai2010identification`.
 
 ## Organic effects and recanting twins
