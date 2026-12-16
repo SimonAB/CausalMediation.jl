@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-16
+
+### Added
+
+- EIF standard errors with nonempty mediator–outcome confounders (`moc`), including `DiscreteTreatmentPolicy` recodes.
+- Interventional mediation effects through a single categorical mediator, summing plug-in estimates over observed levels with one-step EIF inference for eligible static arms.
+- Continuous-mediator sensitivity analysis (`mediation_sensitivity`) matched to the signed, bounded treatment contrast selected by the scalar summary.
+- Documenter guide for intermediate-confounder and categorical-mediator inference (`docs/src/intermediate-inference.md`).
+
 ## [0.3.6] - 2026-12-14
 
 ### Changed

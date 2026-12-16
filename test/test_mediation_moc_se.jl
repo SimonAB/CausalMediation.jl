@@ -273,3 +273,47 @@ end
         @test_throws ArgumentError mediation_sensitivity(res; rhos = [-1.0, 0.0, 1.0])
     end
 end
+
+@testset "One sensitivity curve per treatment contrast" begin
+    grid = DataFrame(delta = repeat([0.0, 0.5, -0.5], inner = 3),
+                     estimand = repeat(["nde", "nie", "te"], 3),
+                     est = [0., 0., 0., 0.2, 0.3, 0.5, -0.2, -0.3, -0.5])
+    @test only(mediation_sensitivity(grid; rhos = [0.0]).nie_adjusted) == -0.3
+    s = mediation_sensitivity(grid; delta = 0.5, delta_m = -0.4)
+    @test s.tipping_rho_signed ≈ -0.6
+    @test all(s.nie_adjusted .+ s.nde_adjusted .≈ s.te)
+    @test_throws ArgumentError mediation_sensitivity(grid; delta = 2.0)
+    @test_throws ArgumentError mediation_sensitivity(vcat(grid, grid))
+    t = DataFrame(effect = [:TE, :NDE, :NIE], estimate = [0.5, 0.2, 0.3])
+    @test mediation_sensitivity(t; delta_m = 1e-200).tipping_rho == 1.0
+    @test_throws ArgumentError mediation_sensitivity(t[1:2, :])
+    @test_throws ArgumentError mediation_sensitivity(t; delta = 1.0)
+    t.estimate[3] = NaN
+    @test_throws ArgumentError mediation_sensitivity(t)
+end
+
+@testset "Intermediate-confounder score and mixture safeguards" begin
+    v = ones(3)
+    @test_throws DimensionMismatch CausalMediation.eif_psi_interventional(v, v, v, v, v, v, v, ones(2))
+    ratio = CausalMediation.mediator_marginal_density_ratio_vs_obs
+    m = zeros(3, 1)
+    @test ratio(m, [m, ones(3, 1)], m, [1.0]; trunc = nothing) ≈ fill((1 + exp(-0.5)) / 2, 3)
+    @test_throws DimensionMismatch ratio(m, [zeros(2, 1)], m, [1.0])
+    @test_throws DomainError ratio(m, [m], m, [NaN])
+    @test_throws DomainError ratio(m, [fill(NaN, 3, 1)], m, [1.0])
+    @test_throws ArgumentError ratio(m, [m], m, [1.0]; trunc = 0.5)
+end
+
+@testset "Sensitivity uses the signed, bounded treatment contrast" begin
+    a = collect(1.0:10.0)
+    # The quadratic residual is orthogonal to centred A, so the OLS slope is 2.
+    df = DataFrame(A = a, M = 2a + (a .- 5.5).^2, Y = sin.(a))
+    spec = MediationSpec(:A, :Y; mediators = [:M],
+        policy_d0 = TrialShiftPolicy(0.0; lower_q = 0.0, upper_q = 1.0))
+    grid = DataFrame(delta = [1.0, 0.0, -1.0])
+    scales = CausalMediation._sensitivity_scales(spec, df, grid)
+    @test scales.delta_m ≈ -1.8 # nine units move down one step
+    @test CausalMediation._sensitivity_scales(spec, df, grid[2:2, :]).delta_m == 0
+    grid.stratum = ["a", "b", "a"]
+    @test isnothing(CausalMediation._sensitivity_scales(spec, df, grid))
+end

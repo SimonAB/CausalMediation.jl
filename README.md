@@ -6,6 +6,11 @@ Part of the [Causal Dynamics of Complex Systems (CDCS)](https://simonab.github.i
 
 CausalMediation implements selected methods from the causal mediation literature directly in Julia, using the published definitions and estimating equations. See [Related literature and software](#related-literature-and-software) for the original contributions and the [methods manual](docs/src/methods.md) for the scope of the implementations.
 
+A [worked example](docs/src/getting-started.md#A-categorical-mediator) shows
+how to estimate interventional effects through a single categorical mediator.
+The estimator sums over fitted state probabilities, preserving the distinction
+between a change of category and a numerical increment.
+
 Cross-fitted mediation for the CDCS Julia stack: interventional (RI), natural,
 organic, and controlled direct effects, with intermediate confounding (`moc`)
 and continuous MTP one-step / TMLE estimators. `RecantingTwinMediation` remains

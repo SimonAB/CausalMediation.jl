@@ -12,7 +12,7 @@ Canonical mediation entry point. Dispatches on `spec.effect` and returns a
 # Keyword arguments
 
 - `estimator`: `:plugin`, `:onestep`, or `:tmle`; omitted selects `:plugin`
-  for `ControlledDirect` and `:onestep` for the other effects
+  for `ControlledDirect` and categorical mediators, and `:onestep` otherwise
 - `deltas`: MTP shift grid (defaults to CausalTargeted `default_deltas()`)
 - `n_mc`: nested mediator Monte Carlo draws per unit (default `32`)
 - `folds`, `learners`, `parallel`, `cache_nuisances`: Super Learner / cross-fit controls from CausalTargeted
@@ -36,8 +36,13 @@ function run_mediation(
 )
     assert_natural_admissible!(spec)
     assert_moc_for_ri!(spec)
-    estimator = _resolve_mediation_estimator(spec.effect, estimator, spec.moc)
     _reject_recanting_twin(spec.effect)
+    mediator = _categorical_mediator(data, spec.mediators, spec.effect)
+    estimator = if mediator === nothing
+        _resolve_mediation_estimator(spec.effect, estimator, spec.moc)
+    else
+        _categorical_mediator_estimator(estimator, spec.moc; shift_grid = !_discrete_spec(spec))
+    end
     if _discrete_spec(spec)
         return _run_mediation_discrete(
             spec, data;
@@ -80,7 +85,7 @@ function run_mediation(
     catch
         (strategy = :unknown, rung = :L2, time_indexed = false)
     end
-    scales = _sensitivity_scales(spec, data)
+    scales = _sensitivity_scales(spec, data, table)
     scale_diag = scales === nothing ? NamedTuple() : scales
     return MediationResult(
         spec, est, se, ic,
@@ -133,8 +138,9 @@ function _run_mediation_discrete(
     isempty(spec.mediators) && throw(ArgumentError("categorical-A mediation requires mediators"))
 
     all_cols = unique(vcat(spec.covariates, spec.mediators, spec.moc, [trt]))
+    mediator = _categorical_mediator(data, spec.mediators, spec.effect)
     miss = handle_missing_data(
-        data, spec.outcome, all_cols, handle_missing;
+        _categorical_mediator_frame(data, mediator), spec.outcome, all_cols, handle_missing;
         rng = rng, rung = :L2, time_indexed = false,
     )
     df, ipcw_w, extra_cols = miss
@@ -151,14 +157,17 @@ function _run_mediation_discrete(
     a1 = string.(apply_discrete_policy(a, W, spec.policy_d1))
     df[!, trt] = a
     pos = discrete_positivity(a, a1)
-    est, se, ic = _interventional_effects_discrete_a(
-        df, spec.outcome, trt, covar, mediators, a0, a1, folds, rng;
+    estimate = mediator === nothing ? _interventional_effects_discrete_a :
+        _interventional_effects_categorical_m
+    est, se, ic = estimate(
+        df, spec.outcome, trt, covar, mediator === nothing ? mediators : mediator, a0, a1, folds, rng;
         learners = learners, n_mc = n_mc, estimator = estimator, moc = moc,
         ipcw_w = ipcw_w, weight_truncation = weight_truncation,
     )
     table = _discrete_mediation_table(est, se; positivity = pos)
+    mediator === nothing || _categorical_mediator_table!(table)
     attach_missingness_metadata!(table, miss.meta)
-    scales = _sensitivity_scales(spec, data)
+    scales = _sensitivity_scales(spec, data, table)
     scale_diag = scales === nothing ? NamedTuple() : scales
     return MediationResult(
         spec, est, se, ic,
@@ -166,7 +175,7 @@ function _run_mediation_discrete(
             n_mc = n_mc,
             estimator = estimator,
             n_rows = nrow(table),
-            density_ratio = :classification,
+            density_ratio = estimator === :plugin && mediator !== nothing ? :none : :classification,
             positivity = pos,
             missingness = miss.meta,
             inference_status = se.inference_status,
@@ -184,18 +193,12 @@ rows when every `delta` is `NaN`, as for discrete contrasts). Sets SEs to `NaN` 
 status mixes across rows.
 """
 function _summarise_grid(table::DataFrame)
-    deltas = Float64.(table.delta)
-    if !isempty(deltas) && all(isnan, deltas)
-        rows = table
-    else
-        sub = table[.!isapprox.(deltas, 0; atol = 1e-12), :]
-        isempty(sub) && (sub = table)
-        d0 = first(sort(unique(Float64.(sub.delta))))
-        rows = sub[Float64.(sub.delta) .== d0, :]
-    end
-    get_est(lab) = begin
-        r = rows[string.(rows.estimand) .== lab, :]
-        isempty(r) ? (NaN, NaN) : (Float64(r.est[1]), Float64(r.se[1]))
+    delta = _summary_delta(table)
+    function get_est(lab)
+        i = findfirst(eachindex(table.estimand)) do i
+            (delta === nothing || table.delta[i] == delta) && string(table.estimand[i]) == lab
+        end
+        return isnothing(i) ? (NaN, NaN) : (Float64(table.est[i]), Float64(table.se[i]))
     end
     nde, nde_se = get_est("NDE")
     nie, nie_se = get_est("NIE")
@@ -243,8 +246,9 @@ end
     run_mediation_scalar(data, trt, outcome; mediators, covar, moc, kwargs...) -> DataFrame
 
 Binary contrast `d0=0` vs `d1=1` with NDE / NIE / TE rows.
-The omitted estimator selects `:plugin` for `ControlledDirect` and `:onestep`
-otherwise. Controlled direct plug-in rows have NaN SE and confidence limits.
+The omitted estimator selects `:plugin` for `ControlledDirect` or a categorical
+mediator, and `:onestep` otherwise. Plug-in rows have NaN SE and confidence limits
+for non-null contrasts.
 
 `weight_truncation=true` (default) retains the configured propensity and
 mediator-ratio caps; capped static-arm fits report unavailable EIF inference.
@@ -268,11 +272,13 @@ function run_mediation_scalar(
     handle_missing::Symbol = :drop,
     weight_truncation::Bool = true,
 )
-    estimator = _resolve_mediation_estimator(effect, estimator, moc)
     _reject_recanting_twin(effect)
+    mediator = _categorical_mediator(data, mediators, effect)
+    estimator = mediator === nothing ? _resolve_mediation_estimator(effect, estimator, moc) :
+        _categorical_mediator_estimator(estimator, moc)
     all_cols = unique(vcat(covar, mediators, moc, [trt]))
     miss = handle_missing_data(
-        data, outcome, all_cols, handle_missing;
+        _categorical_mediator_frame(data, mediator), outcome, all_cols, handle_missing;
         rng = rng, rung = :L2, time_indexed = false,
     )
     df, ipcw_w, extra_cols = miss
@@ -296,6 +302,7 @@ function run_mediation_scalar(
         weight_truncation = weight_truncation,
     )
     table = _result_table(est, se)
+    mediator === nothing || _categorical_mediator_table!(table)
     attach_missingness_metadata!(table, miss.meta)
     return table
 end

@@ -25,6 +25,10 @@ chapters and package docs stay aligned. Prefer DOIs when citing externally.
 
 - Ham, D., Cheng, C., & Li, F. (2026). *Semiparametric causal mediation analysis in cluster-randomized trials with post-treatment confounding*. arXiv:2611.11903v1 (9 November 2026). [Paper](https://arxiv.org/abs/2611.11903); [doi:10.48550/arXiv.2611.11903](https://doi.org/10.48550/arXiv.2611.11903). Targets: equations (1)--(4); canonical scores: Theorem 2, equations (5)--(7); weighted intercept fluctuation: Appendix I.2. Preprint; key `ham2026cluster`.
 
+- Díaz, I., Hejazi, N. S., Rudolph, K. E., & van der Laan, M. J. (2021). [Nonparametric efficient causal mediation with intermediate confounders](https://doi.org/10.1093/biomet/asaa085). *Biometrika*, 108, 627–641. See the [2024 correction](https://academic.oup.com/biomet/article/111/2/723/7641554).
+
+- Imai, K., Keele, L., & Yamamoto, T. (2010). [Identification, inference and sensitivity analysis for causal mediation effects](https://doi.org/10.1214/10-STS321). *Statistical Science*, 25, 51–71. Key `imai2010identification`.
+
 ## Organic effects and recanting twins
 
 - Lok, J. J. (2015). Organic direct and indirect effects with multiple mediators. *Statistics in Medicine* (and related Lok papers). — cite via book bibliography when key is present

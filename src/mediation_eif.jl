@@ -59,6 +59,8 @@ function eif_psi_interventional(
     H_am::AbstractVector{<:Real},
     ρ_am::AbstractVector{<:Real},
 )
+    Base.require_one_based_indexing(y, Q̄, Q_at_M, Q_obs, H_at, H_am, ρ_am)
+    eachindex(y, Q̄, Q_at_M, Q_obs, H_at, H_am, ρ_am)  # check axes before @inbounds
     n = length(y)
     out = similar(Q̄, Float64)
     @inbounds for i in 1:n
@@ -87,6 +89,8 @@ function eif_psi_interventional(
     H_am::AbstractVector{<:Real},
     ρ_am::AbstractVector{<:Real},
 )
+    Base.require_one_based_indexing(y, Q̄, Q_ym, Q_z_at_M, Q_obs, H_at, H_am, ρ_am)
+    eachindex(y, Q̄, Q_ym, Q_z_at_M, Q_obs, H_at, H_am, ρ_am)  # check axes before @inbounds
     n = length(y)
     out = similar(Q̄, Float64)
     @inbounds for i in 1:n
@@ -180,16 +184,14 @@ function mediator_marginal_density_ratio_vs_obs(
     trunc::Union{Nothing, Real} = 5.0,
 )
     isempty(μ_pol_draws) && throw(ArgumentError("μ_pol_draws must contain at least one draw"))
-    trunc === nothing || trunc > 0 || throw(ArgumentError("trunc must be positive"))
+    trunc === nothing || (isfinite(trunc) && trunc >= 1) ||
+        throw(ArgumentError("trunc must be finite and at least one"))
     n, p = size(m_obs)
     S = length(μ_pol_draws)
-    for j in 1:p
-        if trunc === nothing && !isfinite(σ[j])
-            throw(DomainError(
-                σ[j], "uncapped mediator density ratio requires a finite residual standard deviation",
-            ))
-        end
-    end
+    length(σ) == p && size(μ_obs) == (n, p) && all(m -> size(m) == (n, p), μ_pol_draws) ||
+        throw(DimensionMismatch("each mean must match the observations and each mediator needs a scale"))
+    all(x -> isfinite(x) && x >= 0, σ) || throw(DomainError(σ, "invalid mediator residual scales"))
+    scales = max.(σ, 1e-6)
     lower_log = log(nextfloat(0.0))
     upper_log = log(floatmax(Float64))
     log_lo = trunc === nothing ? -Inf : log(1 / Float64(trunc))
@@ -201,24 +203,21 @@ function mediator_marginal_density_ratio_vs_obs(
             μ_pol = μ_pol_draws[s]
             acc = 0.0
             for j in 1:p
-                σj = max(σ[j], 1e-6)
+                σj = scales[j]
                 μp = μ_pol[i, j]
                 μo = μ_obs[i, j]
-                if trunc === nothing
-                    all(isfinite, (m_obs[i, j], μp, μo)) || throw(DomainError(
-                        (m_obs[i, j], μp, μo),
-                        "uncapped mediator density ratio requires finite observations and means",
-                    ))
-                end
+                all(isfinite, (m_obs[i, j], μp, μo)) || throw(DomainError(
+                    (m_obs[i, j], μp, μo), "mediator observations and means must be finite",
+                ))
                 isequal(μp, μo) && continue
                 Δμ = (μp - μo) / σj
                 z_pol = (m_obs[i, j] - μp) / σj
                 z_obs = (m_obs[i, j] - μo) / σj
                 acc += Δμ * (z_pol / 2 + z_obs / 2)
             end
-            if trunc === nothing && !isfinite(acc)
+            if isnan(acc) || (trunc === nothing && !isfinite(acc))
                 throw(DomainError(
-                    acc, "uncapped mediator density ratio is not representable in Float64",
+                    acc, "mediator log-density ratio is not representable in Float64",
                 ))
             end
             log_draws[s] = acc

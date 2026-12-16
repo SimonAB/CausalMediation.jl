@@ -1,21 +1,34 @@
-"""Sensitivity analysis for unmeasured mediator–outcome confounding."""
+# A scalar effect and its sensitivity curve must refer to the same policy.
+function _summary_delta(table)
+    hasproperty(table, :delta) || return nothing
+    ds = table.delta
+    all(x -> x isa Real && isnan(x), ds) && return nothing  # discrete recode
+    all(x -> x isa Real && isfinite(x), ds) ||
+        throw(ArgumentError("expected finite shifts or a discrete contrast"))
+    d = minimum((x for x in ds if abs(x) > 1e-12); init = Inf)
+    return isinf(d) ? minimum(ds) : d
+end
+
+_multiple_strata(table) = hasproperty(table, :stratum) &&
+    any(s -> !isequal(s, first(table.stratum)), table.stratum)
 
 """
-    _sensitivity_scales(spec::MediationSpec, data::DataFrame) -> Union{Nothing, NamedTuple}
+    _sensitivity_scales(spec::MediationSpec, data::DataFrame, table) -> Union{Nothing, NamedTuple}
 
 Estimate residual scales (`sd_m`, `sd_y`) and the total treatment-to-mediator
 shift (`delta_m`) from `data` via OLS for Imai, Keele & Yamamoto (2010)
 sensitivity analysis. Returns `nothing` when required columns are missing or
 too few complete rows remain.
 """
-function _sensitivity_scales(spec::MediationSpec, data::DataFrame)
-    isempty(spec.mediators) && return nothing
+function _sensitivity_scales(spec::MediationSpec, data::DataFrame, table)
+    (isempty(spec.mediators) || _multiple_strata(table)) && return nothing
     trt = spec.treatment
     out = spec.outcome
     cols = unique(vcat([trt, out], spec.mediators, spec.covariates, spec.moc))
     all(c -> hasproperty(data, c), cols) || return nothing
+    any(m -> _is_categorical_mediator(data[!, m]), spec.mediators) && return nothing
 
-    sub = dropmissing(data[:, cols])
+    sub = dropmissing(select(data, cols; copycols = false))
     nrow(sub) < 5 && return nothing
 
     covar = columns_present(sub, spec.covariates)
@@ -23,7 +36,7 @@ function _sensitivity_scales(spec::MediationSpec, data::DataFrame)
     moc = columns_present(sub, spec.moc)
     isempty(mediators) && return nothing
 
-    df = copy(sub)
+    df = sub  # dropmissing already materialised private columns
     is_disc = _discrete_spec(spec)
     if is_disc
         df[!, trt] = string.(CausalTargeted.MediationSPI.factorise_treatment(df[!, trt]))
@@ -32,30 +45,22 @@ function _sensitivity_scales(spec::MediationSpec, data::DataFrame)
         W = Matrix{Float64}(CausalTargeted.MediationSPI.covariate_matrix(covar_schema, df))
         a0 = string.(apply_discrete_policy(a, W, spec.policy_d0))
         a1 = string.(apply_discrete_policy(a, W, spec.policy_d1))
-        levels = unique(vcat(string.(a), string.(a0), string.(a1)))
-        try
-            levels = sort(levels)
-        catch
-        end
+        levels = sort!(unique!(vcat(a, a0, a1)))
         schema_df = _schema_frame_with_levels(df, trt, levels)
     else
         kind = _treatment_column_kind(df[!, trt])
         kind in (:continuous, :integer) || return nothing
         a_num = Float64.(df[!, trt])
         df[!, trt] = a_num
-        if spec.policy_d0 isa TrialShiftPolicy
-            L, U = exposure_bounds(a_num, spec.policy_d0.lower_q, spec.policy_d0.upper_q)
-            a0 = apply_shift_policy(a_num, spec.policy_d0.shift, L, U)
-            a1 = apply_shift_policy(a_num, spec.policy_d1.shift, L, U)
-        elseif all(x -> x == 0.0 || x == 1.0, a_num)
-            a0 = zeros(nrow(df))
-            a1 = ones(nrow(df))
-        else
-            L, U = exposure_bounds(a_num, spec.policy_d0.lower_q, spec.policy_d0.upper_q)
-            δ = spec.policy_d0.scale == "z" ? std(a_num) : 1.0
-            a0 = copy(a_num)
-            a1 = apply_shift_policy(a_num, δ, L, U)
-        end
+        policy = spec.policy_d0
+        delta = _summary_delta(table)
+        delta === nothing && return nothing
+        baseline = policy isa TrialShiftPolicy ? policy.shift : 0.0
+        L, U = exposure_bounds(a_num, policy.lower_q, policy.upper_q)
+        shift = CausalTargeted.requested_shift(delta, a_num, trues(length(a_num)), policy.scale)
+        isfinite(shift) || return nothing
+        a0 = apply_shift_policy(a_num, baseline, L, U)
+        a1 = apply_shift_policy(a_num, baseline + shift, L, U)
         schema_df = df
     end
 
@@ -73,29 +78,29 @@ function _sensitivity_scales(spec::MediationSpec, data::DataFrame)
     med_schema = CausalTargeted.fit_covariate_schema(schema_df, med_parents)
     X_m = hcat(ones(nrow(df)), Matrix{Float64}(design_matrix(med_schema, df)))
 
-    marg_parents = unique(vcat([trt], covar))
-    marg_schema = CausalTargeted.fit_covariate_schema(schema_df, marg_parents)
-    X_marg = hcat(ones(nrow(df)), Matrix{Float64}(design_matrix(marg_schema, df)))
-    df0 = CausalTargeted.MediationSPI.counterfactual_frame(df, trt, collect(a0))
-    df1 = CausalTargeted.MediationSPI.counterfactual_frame(df, trt, collect(a1))
-    X_m0 = hcat(ones(nrow(df)), Matrix{Float64}(design_matrix(marg_schema, df0)))
-    X_m1 = hcat(ones(nrow(df)), Matrix{Float64}(design_matrix(marg_schema, df1)))
-
-    σ_ms = Float64[]
-    Δ_ms = Float64[]
-    for m_col in mediators
-        m_vec = Float64.(df[!, m_col])
-        β_m = X_m \ m_vec
-        σ_mj = max(robust_residual_sd(m_vec .- X_m * β_m), 1e-8)
-        β_marg = X_marg \ m_vec
-        Δ_mj = mean(X_m1 * β_marg .- X_m0 * β_marg)
-        push!(σ_ms, σ_mj)
-        push!(Δ_ms, Δ_mj)
+    # Fit all mediator columns in one factorisation. Without intermediate
+    # confounding the conditional and marginal regressions coincide.
+    M = Matrix{Float64}(df[!, mediators])
+    β_m = X_m \ M
+    residuals = M - X_m * β_m
+    if isempty(moc)
+        marg_schema, β_marg = med_schema, β_m
+    else
+        marg_schema = CausalTargeted.fit_covariate_schema(schema_df, unique(vcat([trt], covar)))
+        X_marg = hcat(ones(nrow(df)), design_matrix(marg_schema, df))
+        β_marg = X_marg \ M
     end
-
-    sd_m = σ_ms[1]
-    effective_ratio = sum(Δ_ms[j] / σ_ms[j] for j in eachindex(mediators))
-    delta_m = effective_ratio * sd_m
+    function mean_design(arm)
+        cf = CausalTargeted.MediationSPI.counterfactual_frame(df, trt, arm)
+        return vec(mean(design_matrix(marg_schema, cf); dims = 1))
+    end
+    # The intercept cancels. Average the design before multiplying by the
+    # coefficients, avoiding two full matrices of individual fitted outcomes.
+    shift = mean_design(a1) - mean_design(a0)
+    Δ_ms = transpose(@view β_marg[2:end, :]) * shift
+    σ_ms = [max(robust_residual_sd(col), 1e-8) for col in eachcol(residuals)]
+    sd_m = first(σ_ms)
+    delta_m = sd_m * sum(Δ_ms[j] / σ_ms[j] for j in eachindex(σ_ms))
     if !all(isfinite, (sd_m, sd_y, delta_m))
         return nothing
     end
@@ -119,7 +124,9 @@ function _compute_sensitivity_curve(
     (isfinite(sd_y_val) && sd_y_val >= 0) || throw(ArgumentError("sd_y must be finite and non-negative; got $sd_y_val"))
     isfinite(delta_m_val) || throw(ArgumentError("delta_m must be finite; got $delta_m_val"))
 
+    all(isfinite, (nde_0, nie_0, te_0)) || throw(ArgumentError("NDE, NIE and TE must be finite"))
     scale = delta_m_val * (sd_y_val / sd_m_val)
+    isfinite(scale) || throw(ArgumentError("sensitivity scale is not representable"))
     nie_adj = similar(rho_vec)
     nde_adj = similar(rho_vec)
     @inbounds for i in eachindex(rho_vec)
@@ -129,15 +136,12 @@ function _compute_sensitivity_curve(
         nde_adj[i] = nde_0 + shift
     end
 
-    tipping_rho_signed = if !isfinite(nie_0) || !isfinite(scale)
-        NaN
-    elseif nie_0 == 0.0
+    tipping_rho_signed = if nie_0 == 0.0
         0.0
     elseif scale == 0.0
         NaN
     else
-        k = nie_0 / scale
-        k / sqrt(1.0 + k * k)
+        sign(scale) * nie_0 / hypot(nie_0, scale)
     end
     tipping_rho = abs(tipping_rho_signed)
 
@@ -167,7 +171,8 @@ end
 Correlation-parameter sensitivity analysis for unmeasured mediator–outcome
 confounding (`ρ = Corr(ε_M, ε_Y) ∈ (-1, 1)`), following
 [Imai, Keele & Yamamoto (2010)](https://doi.org/10.1214/10-STS321) (*Statistical Science*,
-Theorem 2 / Eq. 17):
+Theorem 4, linear structural equations). The package uses residual scales
+from fitted regressions to express the sensitivity shift as
 
 ```
 NIE(ρ) = NIE(0) - Δ_M · (σ̃_Y / σ̃_M) · ρ / √(1 - ρ²)
@@ -178,7 +183,15 @@ where `σ̃_M` (`sd_m`) and `σ̃_Y` (`sd_y`) are the conditional residual stand
 deviations of mediator and outcome and `Δ_M` (`delta_m`) is the treatment-induced
 mediator shift. Scales are taken from keyword arguments when supplied, otherwise
 extracted from `data` (if provided) or `result.diagnostics`, defaulting to `1.0`
-on standardised scale.
+on the standardised scale. Explicit scales bypass the corresponding defaults.
+With multiple mediators the implementation sums standardised shifts. With
+intermediate confounders or interventional estimates, interpret the curve as
+a scenario analysis. The linear natural-effect theorem does not justify these
+extensions or identify the residual correlation.
+
+A table must contain a single NDE, NIE and TE for the chosen contrast.
+Use `delta` to select a grid point and subset strata before calling. The
+default selects the smallest nonzero shift, falling back to zero if needed.
 
 Returns a `NamedTuple` with `rho`, `nie_adjusted`, `nde_adjusted`, `te`,
 `tipping_rho` (smallest `|ρ|` at which `NIE(ρ)` crosses zero), `tipping_rho_signed`,
@@ -192,6 +205,12 @@ function mediation_sensitivity(
     delta_m::Union{Nothing, Real} = nothing,
     data::Union{Nothing, DataFrame} = nothing,
 )
+    metadata(result.table, "mediator_support", nothing) === :categorical && throw(ArgumentError(
+        "mediation_sensitivity requires continuous mediators",
+    ))
+    _multiple_strata(result.table) && throw(ArgumentError(
+        "select one stratum from result.table and supply its sensitivity scales",
+    ))
     est = decompose(result)
     haskey(est, :nie) && haskey(est, :nde) || throw(ArgumentError(
         "mediation_sensitivity requires :nde and :nie estimates; got $(keys(est))",
@@ -200,38 +219,16 @@ function mediation_sensitivity(
     nie_0 = Float64(est.nie)
     te_0 = Float64(est.te)
 
-    extracted = data === nothing ? nothing : _sensitivity_scales(result.spec, data)
-    diag = result.diagnostics
-
-    sd_m_val = if sd_m !== nothing
-        Float64(sd_m)
-    elseif extracted !== nothing
-        extracted.sd_m
-    elseif haskey(diag, :sd_m) && diag.sd_m !== nothing
-        Float64(diag.sd_m)
-    else
-        1.0
+    needs_fit = isnothing(sd_m) || isnothing(sd_y) || isnothing(delta_m)
+    scales = needs_fit && data !== nothing ? _sensitivity_scales(result.spec, data, result.table) : nothing
+    function resolve(value, key)
+        value !== nothing && return Float64(value)
+        scales !== nothing && return getproperty(scales, key)
+        return Float64(something(get(result.diagnostics, key, nothing), 1.0))
     end
-
-    sd_y_val = if sd_y !== nothing
-        Float64(sd_y)
-    elseif extracted !== nothing
-        extracted.sd_y
-    elseif haskey(diag, :sd_y) && diag.sd_y !== nothing
-        Float64(diag.sd_y)
-    else
-        1.0
-    end
-
-    delta_m_val = if delta_m !== nothing
-        Float64(delta_m)
-    elseif extracted !== nothing
-        extracted.delta_m
-    elseif haskey(diag, :delta_m) && diag.delta_m !== nothing
-        Float64(diag.delta_m)
-    else
-        1.0
-    end
+    sd_m_val = resolve(sd_m, :sd_m)
+    sd_y_val = resolve(sd_y, :sd_y)
+    delta_m_val = resolve(delta_m, :delta_m)
 
     return _compute_sensitivity_curve(
         nde_0, nie_0, te_0, Float64.(collect(rhos)),
@@ -247,39 +244,38 @@ function mediation_sensitivity(
     delta_m::Real = 1.0,
     delta::Union{Nothing, Real} = nothing,
 )
-    cols = Symbol.(names(table))
-    if :effect in cols && :estimate in cols
-        get_val(lab) = begin
-            r = table[uppercase.(string.(table.effect)) .== lab, :]
-            isempty(r) ? NaN : Float64(r.estimate[1])
-        end
-        nde_0, nie_0, te_0 = get_val("NDE"), get_val("NIE"), get_val("TE")
-    elseif :estimand in cols && :est in cols
-        sub = if delta !== nothing && :delta in cols
-            table[isapprox.(Float64.(table.delta), Float64(delta); atol = 1e-12), :]
-        elseif :delta in cols
-            deltas = Float64.(table.delta)
-            if !isempty(deltas) && all(isnan, deltas)
-                table
-            else
-                nz = table[.!isapprox.(deltas, 0.0; atol = 1e-12), :]
-                isempty(nz) && (nz = table)
-                d0 = first(sort(unique(Float64.(nz.delta))))
-                nz[Float64.(nz.delta) .== d0, :]
-            end
-        else
-            table
-        end
-        get_est(lab) = begin
-            r = sub[uppercase.(string.(sub.estimand)) .== lab, :]
-            isempty(r) ? NaN : Float64(r.est[1])
-        end
-        nde_0, nie_0, te_0 = get_est("NDE"), get_est("NIE"), get_est("TE")
+    metadata(table, "mediator_support", nothing) === :categorical && throw(ArgumentError(
+        "mediation_sensitivity requires continuous mediators",
+    ))
+    labels, estimates = if hasproperty(table, :effect) && hasproperty(table, :estimate)
+        table.effect, table.estimate
+    elseif hasproperty(table, :estimand) && hasproperty(table, :est)
+        table.estimand, table.est
     else
-        throw(ArgumentError(
-            "DataFrame must contain (:effect, :estimate) or (:estimand, :est) columns",
-        ))
+        throw(ArgumentError("expected (:effect, :estimate) or (:estimand, :est) columns"))
     end
+    deltas = hasproperty(table, :delta) ? table.delta : nothing
+    if delta !== nothing
+        isfinite(delta) || throw(ArgumentError("delta must be finite"))
+        isnothing(deltas) && throw(ArgumentError("a delta column is required to select a shift"))
+    else
+        delta = _summary_delta(table)
+    end
+
+    # Select one contrast without repeatedly filtering and copying the table.
+    effects = Dict{String, Float64}()
+    for i in eachindex(labels, estimates)
+        if delta !== nothing && !isapprox(deltas[i], delta; atol = 1e-12)
+            continue
+        end
+        key = uppercase(string(labels[i]))
+        key in ("NDE", "NIE", "TE") || continue
+        haskey(effects, key) && throw(ArgumentError("duplicate $key rows; select one contrast and stratum"))
+        ismissing(estimates[i]) && throw(ArgumentError("missing estimate for $key"))
+        effects[key] = Float64(estimates[i])
+    end
+    length(effects) == 3 || throw(ArgumentError("expected NDE, NIE and TE for the selected contrast"))
+    nde_0, nie_0, te_0 = effects["NDE"], effects["NIE"], effects["TE"]
     return _compute_sensitivity_curve(
         nde_0, nie_0, te_0, Float64.(collect(rhos)),
         Float64(sd_m), Float64(sd_y), Float64(delta_m),

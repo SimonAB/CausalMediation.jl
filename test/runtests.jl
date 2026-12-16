@@ -333,6 +333,7 @@ const _CORE_ONLY = get(ENV, "CAUSALMEDIATION_CORE_ONLY", "0") == "1"
     include("test_semantic_paths.jl")
     include("test_review_regressions.jl")
     include("test_mediation_moc_se.jl")
+    include("test_categorical_mediator.jl")
     if !_CORE_ONLY
         include("test_aqua.jl")
     end

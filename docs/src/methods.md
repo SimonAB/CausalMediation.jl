@@ -51,11 +51,11 @@ finite `A` (`DiscreteTreatmentPolicy` on both `MediationSpec` arms; default
 identity versus recode). Outcome and mediator regressions dummy-code `A`;
 treatment density ratios reuse CausalTargeted Díaz–Williams classifiers. Nested
 Monte Carlo for continuous `M` is unchanged. Natural / organic /
-controlled-direct families, nonempty `moc`, and `run_mediation_grid` remain
+controlled-direct families and `run_mediation_grid` remain
 numeric-`A` only. Mixed `ShiftPolicy` / discrete arms throw. The reserved
 `RecantingTwinMediation` compatibility type always errors; it has no estimator.
 
-**Uncertainty contract.** Constant discrete treatment arms, empty `moc`,
+**Uncertainty contract.** With empty `moc`, constant discrete treatment arms,
 uniform weights and `estimator=:onestep` use both outcome and mediator-stage
 residual corrections. The mediator correction is part of the two-stage EIF;
 an identity density ratio does not justify dropping it. Check overlap and
@@ -84,10 +84,10 @@ row-dependent identity-versus-recode policies are not static-arm targets.
 Other routes retain point estimates but return `NaN` inferential SEs and
 limits, with an `inference_status` explaining the restriction. These include
 plug-in fits, the current outcome-only `:tmle` fluctuation, factual-treatment
-dependent recodes, continuous clamped shifts, intermediate-confounder targets
-and IPCW fits without a matching joint score. Continuous clamping creates
-boundary masses. Nonempty `moc` requires the additional stages of its nested
-functional, rather than the empty-`moc` EIF. No estimator or target is silently
+dependent recodes, continuous clamped shifts and IPCW fits without a matching
+joint score. Continuous clamping creates boundary masses. With nonempty
+`moc`, the [four-term score](intermediate-inference.md) supports static binary
+or factor treatments under the same one-step and weighting restrictions. No estimator or target is silently
 substituted to supply an interval. Identical arms give an exact zero contrast.
 `mediation_n_mc_sweep` diagnoses integration error; it does not measure
 sampling uncertainty. The existing antithetic draws are retained.
@@ -115,6 +115,46 @@ id = identify(g, MediationQuery(:A, :Y, [:M]; effect_kind = :interventional))
 
 With intermediate confounding, CausalDynamics can populate `id.moc`; estimation
 must pass those symbols into `MediationSpec`.
+
+### Categorical mediator
+
+A single categorical mediator uses the same interventional contrasts.
+Without intermediate confounding, each intervention mean is a finite sum.
+[Vansteelandt & Daniel (2017)](https://doi.org/10.1097/EDE.0000000000000596)
+
+```math
+\mu_{ab}=\mathbb E_W\!\left[\sum_m
+  \mathbb E[Y\mid A=a,M=m,W]\,
+  \Pr(M=m\mid A=b,W)\right].
+```
+
+The fit dummy-codes mediator levels for the outcome regression and fits
+their probabilities with CausalTargeted's multinomial Super Learner. Supply
+labels as strings or use an explicitly categorical column. Boolean, character
+and symbol labels also work. Convert plain integer codes to strings if they
+represent categories. Each observed category must occur in every training fold.
+
+Plug-in estimation is the default. It supports the binary contrast in
+`run_mediation_scalar`, shift grids, and factor-treatment policies in
+`run_mediation`. With intermediate confounders `Z` in `moc`, the outcome
+regression and mediator probabilities are averaged over the confounder
+laws at their respective treatment arms before taking the sum over mediator
+levels. With `moc`, the reported TE is the sum of the interventional direct
+and indirect contrasts and can differ from the ordinary total effect.
+`n_mc` controls antithetic Gaussian integration over numeric
+confounders, using their conditional means when `n_mc=1`. With empty
+`moc`, there is no numerical integration over a simulated variable.
+[Díaz et al. (2021), definition of the intervention means](https://doi.org/10.1093/biomet/asaa085)
+
+For static binary or factor arms with empty `moc` and uniform observation
+weights, `estimator=:onestep` uses the two-stage score with mediator
+**probability** ratios. The default cap withholds interval estimates. Set
+`weight_truncation=false` to request the uncapped influence-function
+standard errors. These require overlap and sufficiently accurate nuisance
+fits. Categorical mediation with `moc` provides plug-in point estimates.
+Cross-fitting and missing-data handling use a single row per observation
+with no time-indexed censoring histories. `mediation_sensitivity` applies to
+continuous mediators.
 
 ## Natural, organic, and controlled direct effects
 

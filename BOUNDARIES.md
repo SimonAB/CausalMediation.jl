@@ -6,7 +6,11 @@
 
 - Mediation estimands: interventional (RI), natural, organic, and controlled direct. `RecantingTwinMediation` is a reserved compatibility type; path-specific estimation is unsupported.
 - Cross-fitted EIF / one-step / TMLE / plugin nested-MC
-- Numeric MTP (`ShiftPolicy`) and factor recodes (`DiscreteTreatmentPolicy`) for interventional TE/NDE/NIE (continuous `M`, empty `moc` on the factor path)
+- Numeric MTP (`ShiftPolicy`) and factor recodes (`DiscreteTreatmentPolicy`) for interventional TE/NDE/NIE (continuous `M`, with or without intermediate confounders)
+- Single categorical mediator for interventional effects, summing over levels.
+  Plug-in estimation supports numeric and factor policies, with optional
+  numeric intermediate confounders. Static binary and factor arms with empty
+  `moc` have an unweighted one-step route.
 - `moc` intermediate confounding; δ-grids; target-trial constructors
 - Optional Lux Riesz-representer extension
 - Experimental static clustered stochastic mediation:
@@ -47,14 +51,13 @@
 
 ## Out of scope (for now)
 
+- Joint categorical mediator laws and mixed categorical and continuous mediators
 - Hierarchical longitudinal mediation (``A_t``, ``M_t`` under nested units),
   flexible/classification-based clustered mediation and arbitrary cluster
   covariance. The new static Gaussian reference is narrower than these targets.
 - Raw high-dimensional tensors as mediators (spectra, images): compress first via
   CausalDynamics `RepresentationSpec` / `encode_to_panel`, then pass **code**
   columns to `MediationSpec`; see [Methods](docs/src/methods.md#high-dimensional-mediators-via-codes)
-- Categorical mediators (`g(M|A,W)` multinomial)
-- Intermediate confounding (`moc`) on the factor-`A` path
 - Survival / competing-risks mediation
 - One-step / TMLE for a fixed continuous mediator value, and controlled direct
   effects with post-treatment mediator-outcome confounders (`moc`)

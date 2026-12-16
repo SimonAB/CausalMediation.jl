@@ -128,7 +128,7 @@ d
 
 This clamped continuous-policy example retains point estimates. Its table's
 `inference_status` explains the unavailable SEs and confidence limits. Static
-discrete treatment arms with empty `moc` have a separate supported one-step
+discrete treatment arms with or without `moc` have a separate supported one-step
 score; see [Methods](methods.md) for the assumptions and observed calibration limits.
 
 The default `weight_truncation=true` selects the capped route and preserves
@@ -262,8 +262,32 @@ fig, _, _ = dagplot(g_id;
 fig
 ```
 
-Natural / organic / controlled-direct families and nonempty `moc` remain
-numeric-`A` only. `RecantingTwinMediation` is reserved and unsupported.
+A factor treatment can also have [intermediate confounders](intermediate-inference.md).
+Natural, organic and controlled-direct families require numeric treatment. `RecantingTwinMediation` is reserved and unsupported.
+
+### A categorical mediator
+
+For a binary treatment, supply a mediator column whose values are labels.
+The plug-in estimate uses an outcome prediction for each level and weights
+it by the fitted mediator probability under the reference or active arm.
+Here the mediator's second level is more common under active treatment,
+and changing its probability from 0.2 to 0.7 increases the mean outcome
+by 1 on the modelled scale. See the [method and inference conditions](methods.md#categorical-mediator).
+
+```@example categorical-mediator
+using CausalMediation, DataFrames, Random
+
+rng = MersenneTwister(2033)
+A = rand(rng, 0:1, 600)
+M = ifelse.(rand(rng, 600) .< 0.2 .+ 0.5 .* A, "present", "absent")
+Y = 0.5 .* A .+ 2 .* (M .== "present") .+ randn(rng, 600)
+data = DataFrame(; A, M, Y)
+
+run_mediation_scalar(
+    data, :A, :Y; covar = Symbol[], mediators = [:M],
+    folds = 3, estimator = :plugin, learners = (:glm,), rng,
+)
+```
 
 ## 3. Intermediate confounding (`moc`)
 

@@ -28,7 +28,11 @@ IdentificationResult  →  plan_mediation / run_mediation  →  TE/NDE/NIE (+ pa
    CausalDynamics          CausalTargeted (SL, ShiftPolicy, folds)
 ```
 
-Treatment shifts on `MediationSpec` are CausalTargeted `ShiftPolicy` (numeric MTP) or `DiscreteTreatmentPolicy` (factor recode). Both arms must be the same kind. Discrete recodes are interventional only, with continuous mediators and empty `moc` in this version. Identification (`MediationQuery`) remains support-agnostic.
+Treatment shifts on `MediationSpec` are CausalTargeted `ShiftPolicy` (numeric
+MTP) or `DiscreteTreatmentPolicy` (factor recode). Both arms must be the same
+kind. Discrete recodes support interventional effects with continuous
+mediators or a single categorical mediator. Identification
+(`MediationQuery`) remains support-agnostic.
 
 ## Package-specific principles
 
@@ -89,4 +93,5 @@ parametric mechanism and prior assumptions.
 | `mediation_grid.jl` | δ-grid `run_mediation_grid` (TE / NDE / NIE × δ) |
 | `effects.jl` | `MediationSpec`, `moc`, effect families, assumption gates |
 | `eif_*.jl` / `estimators*.jl` | EIF and one-step / TMLE estimators |
+| `estimators_categorical_m.jl` | Exact summation over one mediator's levels, with plug-in and static-arm one-step routes |
 | `mediation_fold_cache.jl` | Cross-fit nuisance cache for δ-grids |

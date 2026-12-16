@@ -28,6 +28,7 @@ makedocs(
         "Worked examples" => "getting-started.md",
         "Guides" => [
             "Methods & estimators" => "methods.md",
+            "Intermediate confounding and sensitivity" => "intermediate-inference.md",
             "Clustered mediation" => "cluster-mediation.md",
         ],
         "API Reference" => "api.md",

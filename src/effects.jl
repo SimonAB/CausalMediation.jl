@@ -95,7 +95,8 @@ intermediate confounders (`moc`), shift policies, and effect family.
   on these post-treatment variables.
 - `policy_d0` / `policy_d1`: CausalTargeted `ShiftPolicy` (numeric MTP) or
   `DiscreteTreatmentPolicy` (factor recode). Both arms must be the same kind.
-  Discrete policies are interventional only, with continuous mediators.
+  Discrete policies are interventional only and accept continuous mediators
+  or a single categorical mediator.
 - `effect`: `InterventionalMediation()` by default
 
 See also [`plan_mediation`](@ref), [`run_mediation`](@ref), [`assumptions`](@ref).
@@ -177,6 +178,9 @@ Point estimates, SEs, influence curves, and diagnostics for a mediation run.
 
 Fields include `estimates` / `se` (typically `:te`, `:nde`, `:nie`), a full
 δ-grid `table` (`DataFrame`), and `diagnostics` (`n_mc`, `estimator`, …).
+For numeric shifts, the scalar summary selects the smallest non-zero δ
+in numerical order, or zero for a null contrast. For multiple strata,
+use the table to select the population and contrast of interest.
 Use [`decompose`](@ref) for a compact TE/NDE/NIE (or path) NamedTuple.
 """
 struct MediationResult

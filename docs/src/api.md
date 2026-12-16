@@ -67,7 +67,7 @@ Pass `weight_truncation=false` only for static binary or factor arms to request
 the untruncated EIF; non-static and continuous policies reject this option.
 See [Methods](methods.md) for the assumptions and uncertainty limits.
 
-For the interventional static-factor route with a continuous mediator and empty
+For the interventional static-factor route with a continuous mediator, with or without
 `moc`, [`run_mediation`](@ref) returns a [`MediationResult`](@ref).
 [`decompose`](@ref) extracts `te`, `nde` and `nie`. These legacy field names
 denote the **interventional** total, direct and indirect contrasts when the
@@ -82,6 +82,7 @@ run_mediation_grid
 run_mediation_scalar
 run_mediation_scalar_ppl
 run_tmle3_nde
+mediation_sensitivity
 ```
 
 `run_tmle3_nde` remains exported for migration clarity, but now throws an

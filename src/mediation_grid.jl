@@ -9,7 +9,8 @@ using Logging
 Mediation δ-grid as a `DataFrame` (rows for TE / NDE / NIE × δ × stratum).
 Supports optional `moc` intermediate confounders and
 `estimator ∈ (:plugin, :onestep, :tmle)`. The omitted estimator selects
-`:plugin` for `ControlledDirect` and `:onestep` otherwise. Controlled direct
+`:plugin` for `ControlledDirect` or a categorical mediator and `:onestep`
+otherwise. Controlled direct
 effects with nonempty `moc` or explicit `:onestep` / `:tmle` are refused.
 
 Prefer [`run_mediation`](@ref) with a [`MediationSpec`](@ref) when you already
@@ -47,15 +48,17 @@ function run_mediation_grid(
     weight_truncation::Bool = true,
     baseline_shift::Real = 0.0,
 )
-    estimator = _resolve_mediation_estimator(effect, estimator, moc)
     _reject_recanting_twin(effect)
+    mediator = _categorical_mediator(data, mediators, effect)
+    estimator = mediator === nothing ? _resolve_mediation_estimator(effect, estimator, moc) :
+        _categorical_mediator_estimator(estimator, moc; shift_grid = true)
     weight_truncation || throw(ArgumentError(
         "weight_truncation=false is limited to static binary or factor-arm mediation; " *
         "run_mediation_grid uses non-static treatment policies",
     ))
     all_cols = unique(vcat(covar, mediators, moc, [trt]))
     miss = handle_missing_data(
-        data, outcome, all_cols, handle_missing;
+        _categorical_mediator_frame(data, mediator), outcome, all_cols, handle_missing;
         rng = rng, rung = :L2, time_indexed = false,
     )
     data_clean, ipcw_w, extra_cols = miss
@@ -85,7 +88,7 @@ function run_mediation_grid(
         Base.get_extension(CausalTargeted, :CausalTargetedEvoTreesExt) !== nothing
     eff_learners = use_sparse_learners ? (:evotree, :mean) : learners
 
-    fold_cache = cache_nuisances ? build_mediation_fold_cache(
+    fold_cache = cache_nuisances && mediator === nothing ? build_mediation_fold_cache(
         df, outcome, trt, covar, mediators, folds, rng; learners = eff_learners, moc = moc,
     ) : nothing
 
@@ -126,6 +129,7 @@ function run_mediation_grid(
     end
 
     out = DataFrame(rows)
+    mediator === nothing || _categorical_mediator_table!(out)
     if positivity
         rep = positivity_report(
             data, trt;
@@ -302,10 +306,21 @@ function _effects_dispatch(
     kwargs...,
 )
     kw = Dict{Symbol, Any}(pairs(kwargs))
+    mediator = _categorical_mediator(df, mediators, effect)
+    weight_truncation = get(kw, :weight_truncation, true)
+    if mediator !== nothing
+        moc = get(kw, :moc, Symbol[])
+        estimator = _categorical_mediator_estimator(get(kw, :estimator, nothing), moc)
+        return _interventional_effects_categorical_m(
+            df, outcome, trt, covar, mediator, a_nat, a_shift, folds, rng;
+            learners = get(kw, :learners, DEFAULT_SL_LEARNERS),
+            n_mc = get(kw, :n_mc, 32),
+            estimator, moc, ipcw_w = get(kw, :ipcw_w, nothing), weight_truncation,
+        )
+    end
     chosen = _resolve_mediation_estimator(
         effect, get(kw, :estimator, nothing), get(kw, :moc, Symbol[]),
     )
-    weight_truncation = get(kw, :weight_truncation, true)
     if !weight_truncation && !(effect isa InterventionalMediation || effect isa NaturalMediation)
         throw(ArgumentError("weight_truncation=false is supported only for static interventional or natural mediation"))
     end
