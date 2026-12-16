@@ -4,6 +4,8 @@
 CurrentModule = CausalMediation
 ```
 
+`CausalMediation.jl` is part of the [CDCS](https://simonab.github.io/cdcs/) suite of Julia packages for causal inference in dynamical and complex systems.
+
 Given data, an exposure, an outcome, and one or more intermediate biological
 mechanisms (mediators), CausalMediation decomposes the total causal effect into
 direct and indirect pathways, including under continuous exposure shifts and
