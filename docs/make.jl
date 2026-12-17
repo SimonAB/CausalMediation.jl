@@ -18,7 +18,7 @@ makedocs(
     format = Documenter.HTML(
         prettyurls = get(ENV, "CI", nothing) == "true",
         canonical = "https://simonab.github.io/CausalMediation.jl",
-        assets = String[],
+        assets = ["assets/cdcs.css"],
         example_size_threshold = 16_384,  # embed small HTML widgets; figures use PNG files
     ),
     pages = [

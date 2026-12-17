@@ -4,21 +4,71 @@
 CurrentModule = CausalMediation
 ```
 
-`CausalMediation.jl` is part of the [CDCS](https://simonab.github.io/cdcs/) suite of Julia packages for causal inference in dynamical and complex systems.
+```@raw html
+<div class="cdcs-suite-banner">
+  <div class="cdcs-suite-top">
+    <span class="cdcs-suite-kicker">CDCS Suite · Julia General Registry</span>
+    <div class="cdcs-badges">
+      <span class="cdcs-badge cdcs-badge-observable">Observable</span>
+    </div>
+  </div>
+  <p><strong>CausalMediation.jl</strong> is part of the <a href="https://simonab.github.io/cdcs/">CDCS</a> suite of Julia packages for causal inference in dynamical and complex systems. It decomposes total effects into direct and indirect pathways under continuous or categorical mediators and intermediate confounding.</p>
+  <div class="cdcs-suite-links">
+    <a class="cdcs-suite-portal" href="https://simonab.github.io/cdcs/">CDCS Portal →</a>
+    <a href="https://simonab.github.io/CausalDynamics.jl/dev/">CausalDynamics.jl</a>
+    <a href="https://simonab.github.io/CausalTargeted.jl/dev/">CausalTargeted.jl</a>
+    <a href="https://simonab.github.io/DAGMakie.jl/dev/">DAGMakie.jl</a>
+    <a href="https://simonab.github.io/CausalWorkbench.jl/dev/">CausalWorkbench.jl</a>
+    <a href="https://simonab.github.io/causal-dynamics-book/">CDCS Book</a>
+  </div>
+</div>
+
+<div class="cdcs-install-box">
+  <div class="cdcs-install-header"><span>Julia REPL · Install</span><span>Julia 1.13+</span></div>
+  <pre><code>using Pkg; Pkg.add("CausalMediation")</code></pre>
+</div>
+```
 
 Given data, an exposure, an outcome, and one or more intermediate biological
 mechanisms (mediators), CausalMediation decomposes the total causal effect into
 direct and indirect pathways, including under continuous exposure shifts and
 post-exposure mediator–outcome confounding (`moc`).
 
-**Deciding which mediation estimand fits your study?** See
-[Choosing an approach](orientation.md) to match your biological pathway,
-exposure type, and confounding structure to the right effect family and API.
+```@raw html
+<div class="cdcs-card-grid">
+  <div class="cdcs-card">
+    <span class="cdcs-card-kicker">Orientation</span>
+    <div class="cdcs-card-title">Choosing a mediation estimand</div>
+```
 
-**Running your first mediation analysis?** The [interventional mediation
-tutorial](tutorial-mediation.md) follows a two-arm synthetic study from the causal
-graph to a fitted decomposition. Explore the contrasts in the browser, then
-consult the [methods guide](methods.md) and [API reference](api.md).
+Match your biological pathway, exposure type, and confounding structure to the right effect family and API.
+
+[Choosing an approach →](orientation.md)
+
+```@raw html
+  </div>
+  <div class="cdcs-card">
+    <span class="cdcs-card-kicker">First Analysis</span>
+    <div class="cdcs-card-title">Interventional mediation</div>
+```
+
+Follow a two-arm synthetic study from the causal graph to a fitted direct/indirect decomposition.
+
+[Start the tutorial →](tutorial-mediation.md)
+
+```@raw html
+  </div>
+  <div class="cdcs-card">
+    <span class="cdcs-card-kicker">Reference</span>
+    <div class="cdcs-card-title">Methods &amp; API</div>
+```
+
+Explore [methods &amp; estimators](methods.md), [intermediate inference](intermediate-inference.md), and the [API reference](api.md).
+
+```@raw html
+  </div>
+</div>
+```
 
 CausalMediation implements cross-fitted estimators for modern mediation
 contrasts: interventional (randomised intermediate) TE / NDE / NIE under
