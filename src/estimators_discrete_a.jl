@@ -179,7 +179,8 @@ function _static_factor_arm_ratios(
     if length(levels) == 2
         y1 = Float64.(observed_train .== target1)
         propensity_fit = CausalTargeted.fit_super_learner(
-            X_train, y1; learners = learners, family = :binomial, rng = rng,
+            X_train, y1; learners = learners, family = :binomial,
+            metalearner = :invmse, rng = rng,
         )
         p_guard = trunc === nothing ? eps(Float64) : 1e-4
         p1 = clamp.(CausalTargeted.predict_super_learner(propensity_fit, X_test), p_guard, 1 - p_guard)
@@ -187,7 +188,7 @@ function _static_factor_arm_ratios(
     else
         propensity_fit = CausalTargeted.fit_super_learner(
             X_train, observed_train; learners = learners, family = :multinomial,
-            levels = levels, rng = rng,
+            levels = levels, metalearner = :invmse, rng = rng,
         )
         probabilities = CausalTargeted.predict_super_learner(propensity_fit, X_test)
         p0 = probabilities[:, findfirst(isequal(target0), propensity_fit.levels)]
@@ -372,7 +373,6 @@ function _interventional_effects_discrete_a(
                 nie = Q̄11 .- Q̄10
                 te = nde .+ nie
             else
-                resid = y_te .- Q_obs
                 H_am0 = base_inference_status === :available ? H0 : zero.(H0)
                 H_am1 = base_inference_status === :available ? H1 : zero.(H1)
                 ic10 = eif_psi_interventional(Q̄10, comp.Q_ym10, comp.Q_z_a1_M, Q_obs, y_te, H1, H_am0, ρ0)
@@ -381,19 +381,9 @@ function _interventional_effects_discrete_a(
                 parts = decompose_mediation_eif(ic10, ic00, ic11)
                 nde, nie, te = parts.nde, parts.nie, parts.te
                 if estimator === :tmle
-                    H_nde = H1 .* ρ0 .- H0 .* ρ0
-                    H_nie = H1 .* (ρ1 .- ρ0)
-                    d_nde = sum(abs2, H_nde)
-                    d_nie = sum(abs2, H_nie)
-                    if d_nde > 1e-12
-                        ε_nde = clamp(sum(H_nde .* resid) / d_nde, -5.0, 5.0)
-                        nde = (Q̄10 .- Q̄00) .+ ε_nde .* H_nde
-                    end
-                    if d_nie > 1e-12
-                        ε_nie = clamp(sum(H_nie .* resid) / d_nie, -5.0, 5.0)
-                        nie = (Q̄11 .- Q̄10) .+ ε_nie .* H_nie
-                    end
-                    te = nde .+ nie
+                    nde, nie, te = _apply_mediation_tmle(
+                        nde, nie, Q̄00, Q̄10, Q̄11, y_te, Q_obs, H0, H1, ρ0, ρ1,
+                    )
                 end
             end
         else
@@ -423,7 +413,6 @@ function _interventional_effects_discrete_a(
             else
                 # Keep the existing point correction for unsupported recodes. For
                 # static arms, use the complete two-stage EIF, including H_am.
-                resid = y_te .- Q_obs
                 H_am0 = base_inference_status === :available ? H0 : zero.(H0)
                 H_am1 = base_inference_status === :available ? H1 : zero.(H1)
                 ic10 = eif_psi_interventional(Q̄10, Q_a1_M, Q_obs, y_te, H1, H_am0, ρ0)
@@ -432,19 +421,9 @@ function _interventional_effects_discrete_a(
                 parts = decompose_mediation_eif(ic10, ic00, ic11)
                 nde, nie, te = parts.nde, parts.nie, parts.te
                 if estimator === :tmle
-                    H_nde = H1 .* ρ0 .- H0 .* ρ0
-                    H_nie = H1 .* (ρ1 .- ρ0)
-                    d_nde = sum(abs2, H_nde)
-                    d_nie = sum(abs2, H_nie)
-                    if d_nde > 1e-12
-                        ε_nde = clamp(sum(H_nde .* resid) / d_nde, -5.0, 5.0)
-                        nde = (Q̄10 .- Q̄00) .+ ε_nde .* H_nde
-                    end
-                    if d_nie > 1e-12
-                        ε_nie = clamp(sum(H_nie .* resid) / d_nie, -5.0, 5.0)
-                        nie = (Q̄11 .- Q̄10) .+ ε_nie .* H_nie
-                    end
-                    te = nde .+ nie
+                    nde, nie, te = _apply_mediation_tmle(
+                        nde, nie, Q̄00, Q̄10, Q̄11, y_te, Q_obs, H0, H1, ρ0, ρ1,
+                    )
                 end
             end
         end

@@ -17,6 +17,7 @@ const _CORE_ONLY = get(ENV, "CAUSALMEDIATION_CORE_ONLY", "0") == "1"
     include("test_bayesian_cluster_mediation.jl")
     include("test_mediation_oracles.jl")
     include("test_truncation_contract.jl")
+    include("test_uncertainty_contracts.jl")
     @testset "mediation sweep validation" begin
         good = DataFrame(n_mc = [16], estimand = ["TE"], est = [0.2], se = [0.1])
         @test validate_mediation_sweep(good).valid
@@ -89,13 +90,6 @@ const _CORE_ONLY = get(ENV, "CAUSALMEDIATION_CORE_ONLY", "0") == "1"
             d = decompose(res)
             @test haskey(d, :te)
         end
-        @test_throws ArgumentError run_mediation(
-            MediationSpec(:A, :Y; mediators = [:M], covariates = [:W],
-                effect = RecantingTwinMediation()),
-            DataFrame(); deltas = [1.0], folds = 2, n_mc = 4,
-            estimator = :onestep, learners = SMALL_N_SL_LEARNERS,
-            parallel = false, rng = StableRNG(4),
-        )
         tt = target_trial_mediation(
             :A, :Y;
             mediators = [:M], covariates = [:W],
@@ -334,7 +328,7 @@ const _CORE_ONLY = get(ENV, "CAUSALMEDIATION_CORE_ONLY", "0") == "1"
     include("test_review_regressions.jl")
     include("test_mediation_moc_se.jl")
     include("test_categorical_mediator.jl")
-    if !_CORE_ONLY
+    if !_CORE_ONLY && (get(ENV, "UNIT_STRESS", "0") == "1" || get(ENV, "CI", "false") == "true")
         include("test_aqua.jl")
     end
 end

@@ -31,14 +31,6 @@ function _bayesian_cm_basis_vector(x::AbstractVector{Float64}, degree::Int)
     return degree == 1 ? [1.0; x] : _cluster_polynomial(x)
 end
 
-function _bayesian_cm_quad_mean(β::AbstractVector{Float64}, μ::AbstractVector{Float64},
-        Σ::AbstractMatrix{Float64}, degree::Int)
-    if degree == 1
-        return β[1] + dot(view(β, 2:length(β)), μ)
-    end
-    return _cluster_quadratic_mean(β, μ, Σ)
-end
-
 function _build_bayesian_cm_designs(records, outcome_degree::Int)
     rows_z = Vector{Vector{Float64}}()
     rows_m = Vector{Vector{Float64}}()

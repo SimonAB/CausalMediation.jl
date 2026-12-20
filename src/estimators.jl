@@ -1,5 +1,23 @@
 """One-step, TMLE, and plugin interventional mediation estimators."""
 
+function _apply_mediation_tmle(nde, nie, Q̄00, Q̄10, Q̄11, y_te, Q_obs, H0, H1, ρ0, ρ1)
+    resid = y_te .- Q_obs
+    H_nde = H1 .* ρ0 .- H0 .* ρ0
+    H_nie = H1 .* (ρ1 .- ρ0)
+    d_nde = sum(abs2, H_nde)
+    d_nie = sum(abs2, H_nie)
+    if d_nde > 1e-12
+        ε_nde = clamp(sum(H_nde .* resid) / d_nde, -5.0, 5.0)
+        nde = (Q̄10 .- Q̄00) .+ ε_nde .* H_nde
+    end
+    if d_nie > 1e-12
+        ε_nie = clamp(sum(H_nie .* resid) / d_nie, -5.0, 5.0)
+        nie = (Q̄11 .- Q̄10) .+ ε_nie .* H_nie
+    end
+    te = nde .+ nie
+    return nde, nie, te
+end
+
 """
     _interventional_effects(...) -> (est, se, ic)
 
@@ -195,20 +213,9 @@ function _interventional_effects(
                 parts = decompose_mediation_eif(ic10, ic00, ic11)
                 nde, nie, te = parts.nde, parts.nie, parts.te
                 if estimator === :tmle
-                    resid = y_te .- Q_obs
-                    H_nde = H1 .* ρ0 .- H0 .* ρ0
-                    H_nie = H1 .* (ρ1 .- ρ0)
-                    d_nde = sum(abs2, H_nde)
-                    d_nie = sum(abs2, H_nie)
-                    if d_nde > 1e-12
-                        ε_nde = clamp(sum(H_nde .* resid) / d_nde, -5.0, 5.0)
-                        nde = (Q̄10 .- Q̄00) .+ ε_nde .* H_nde
-                    end
-                    if d_nie > 1e-12
-                        ε_nie = clamp(sum(H_nie .* resid) / d_nie, -5.0, 5.0)
-                        nie = (Q̄11 .- Q̄10) .+ ε_nie .* H_nie
-                    end
-                    te = nde .+ nie
+                    nde, nie, te = _apply_mediation_tmle(
+                        nde, nie, Q̄00, Q̄10, Q̄11, y_te, Q_obs, H0, H1, ρ0, ρ1,
+                    )
                 end
             end
         else
@@ -248,25 +255,13 @@ function _interventional_effects(
                 parts = decompose_mediation_eif(ic10, ic00, ic11)
                 nde, nie, te = parts.nde, parts.nie, parts.te
                 if estimator === :tmle
-                    resid = y_te .- Q_obs
-                    H_nde = H1 .* ρ0 .- H0 .* ρ0
-                    H_nie = H1 .* (ρ1 .- ρ0)
-                    d_nde = sum(abs2, H_nde)
-                    d_nie = sum(abs2, H_nie)
-                    if d_nde > 1e-12
-                        ε_nde = clamp(sum(H_nde .* resid) / d_nde, -5.0, 5.0)
-                        nde = (Q̄10 .- Q̄00) .+ ε_nde .* H_nde
-                    end
-                    if d_nie > 1e-12
-                        ε_nie = clamp(sum(H_nie .* resid) / d_nie, -5.0, 5.0)
-                        nie = (Q̄11 .- Q̄10) .+ ε_nie .* H_nie
-                    end
-                    te = nde .+ nie
+                    nde, nie, te = _apply_mediation_tmle(
+                        nde, nie, Q̄00, Q̄10, Q̄11, y_te, Q_obs, H0, H1, ρ0, ρ1,
+                    )
                 end
             else
                 # Preserve the existing continuous-policy point estimator. Its
                 # quantile-clamped policy does not meet the static-arm EIF contract.
-                resid = y_te .- Q_obs
                 zeros_h = zero.(H1)
                 ic10 = eif_psi_interventional(Q̄10, Q_a1_M, Q_obs, y_te, H1, zeros_h, ρ0)
                 ic00 = eif_psi_interventional(Q̄00, Q_a0_M, Q_obs, y_te, H0, zeros_h, ρ0)
@@ -274,19 +269,9 @@ function _interventional_effects(
                 parts = decompose_mediation_eif(ic10, ic00, ic11)
                 nde, nie, te = parts.nde, parts.nie, parts.te
                 if estimator === :tmle
-                    H_nde = H1 .* ρ0 .- H0 .* ρ0
-                    H_nie = H1 .* (ρ1 .- ρ0)
-                    d_nde = sum(abs2, H_nde)
-                    d_nie = sum(abs2, H_nie)
-                    if d_nde > 1e-12
-                        ε_nde = clamp(sum(H_nde .* resid) / d_nde, -5.0, 5.0)
-                        nde = (Q̄10 .- Q̄00) .+ ε_nde .* H_nde
-                    end
-                    if d_nie > 1e-12
-                        ε_nie = clamp(sum(H_nie .* resid) / d_nie, -5.0, 5.0)
-                        nie = (Q̄11 .- Q̄10) .+ ε_nie .* H_nie
-                    end
-                    te = nde .+ nie
+                    nde, nie, te = _apply_mediation_tmle(
+                        nde, nie, Q̄00, Q̄10, Q̄11, y_te, Q_obs, H0, H1, ρ0, ρ1,
+                    )
                 end
             end
         end

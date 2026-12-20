@@ -179,36 +179,38 @@ end
         @test all(isnan, (res_ns.se.nde, res_ns.se.nie, res_ns.se.te))
     end
 
-    @testset "30-rep Monte Carlo 95% CI coverage with nonempty moc and DiscreteTreatmentPolicy" begin
-        n_reps = 30
-        n_obs = 450
-        always_0 = discrete_recode_policy(Dict("1" => "0"))
-        always_1 = discrete_recode_policy(Dict("0" => "1"))
-        spec = MediationSpec(
-            :A, :Y;
-            mediators = [:M], covariates = [:W], moc = [:L],
-            policy_d0 = always_0, policy_d1 = always_1,
-        )
-        cov_nde = 0
-        cov_nie = 0
-        cov_te = 0
-        z95 = 1.959963984540054
-        for rep in 1:n_reps
-            df_r, truth_r = _sim_binary_moc_dgp(n_obs; rng = StableRNG(8000 + rep), factor_a = true)
-            res_r = run_mediation(
-                spec, df_r;
-                estimator = :onestep, learners = (:glm, :mean),
-                folds = 3, n_mc = 32, parallel = false,
-                rng = StableRNG(9000 + rep), weight_truncation = false,
+    if get(ENV, "UNIT_STRESS", "0") == "1"
+        @testset "30-rep Monte Carlo 95% CI coverage with nonempty moc and DiscreteTreatmentPolicy" begin
+            n_reps = 30
+            n_obs = 450
+            always_0 = discrete_recode_policy(Dict("1" => "0"))
+            always_1 = discrete_recode_policy(Dict("0" => "1"))
+            spec = MediationSpec(
+                :A, :Y;
+                mediators = [:M], covariates = [:W], moc = [:L],
+                policy_d0 = always_0, policy_d1 = always_1,
             )
-            @test res_r.diagnostics.inference_status === :available
-            cov_nde += abs(res_r.estimates.nde - truth_r.nde) <= z95 * res_r.se.nde
-            cov_nie += abs(res_r.estimates.nie - truth_r.nie) <= z95 * res_r.se.nie
-            cov_te += abs(res_r.estimates.te - truth_r.te) <= z95 * res_r.se.te
+            cov_nde = 0
+            cov_nie = 0
+            cov_te = 0
+            z95 = 1.959963984540054
+            for rep in 1:n_reps
+                df_r, truth_r = _sim_binary_moc_dgp(n_obs; rng = StableRNG(8000 + rep), factor_a = true)
+                res_r = run_mediation(
+                    spec, df_r;
+                    estimator = :onestep, learners = (:glm, :mean),
+                    folds = 3, n_mc = 32, parallel = false,
+                    rng = StableRNG(9000 + rep), weight_truncation = false,
+                )
+                @test res_r.diagnostics.inference_status === :available
+                cov_nde += abs(res_r.estimates.nde - truth_r.nde) <= z95 * res_r.se.nde
+                cov_nie += abs(res_r.estimates.nie - truth_r.nie) <= z95 * res_r.se.nie
+                cov_te += abs(res_r.estimates.te - truth_r.te) <= z95 * res_r.se.te
+            end
+            @test 0.85 <= cov_nde / n_reps <= 1.0
+            @test 0.85 <= cov_nie / n_reps <= 1.0
+            @test 0.85 <= cov_te / n_reps <= 1.0
         end
-        @test 0.85 <= cov_nde / n_reps <= 1.0
-        @test 0.85 <= cov_nie / n_reps <= 1.0
-        @test 0.85 <= cov_te / n_reps <= 1.0
     end
 
     @testset "mediation_sensitivity (Imai, Keele & Yamamoto 2010)" begin

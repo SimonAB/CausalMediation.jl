@@ -52,22 +52,6 @@ function _predict_under_treatment(
     return _predict_sl(sl, df, cols; treatment = trt, treatment_values = a_val, schema = schema)
 end
 
-"""Predict from a Super Learner fit under the observed treatment in `df`."""
-function _predict_observed(
-    sl,
-    df::DataFrame,
-    cols::Vector{Symbol},
-    trt::Symbol,
-    schema::CausalTargeted.CovariateSchema;
-    factor_treatment::Bool = false,
-)
-    return _predict_sl(
-        sl, df, cols;
-        treatment = factor_treatment ? nothing : trt,
-        schema = schema,
-    )
-end
-
 """Residual SD of a mediator regression on the training fold."""
 function _mediator_residual_sd(
     train::DataFrame,

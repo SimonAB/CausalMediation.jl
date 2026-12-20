@@ -228,15 +228,6 @@ function assert_natural_admissible!(spec::MediationSpec)
     return nothing
 end
 
-const _NON_CAUSAL_MEDIATION_RELATIONS = (
-    :constitutive_dependence,
-    :constitutive_persistence,
-    :participation,
-    :measurement,
-    :temporal_precedence,
-    :identity_succession,
-)
-
 """
 Declared relation kinds accepted by [`assert_causal_mediator_paths!`](@ref):
 

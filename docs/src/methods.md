@@ -180,6 +180,15 @@ effect. `reason` gives the first failed screen (`:sparse_training_cells`,
 `:unstable_weights` or `:concentrated_influence`) or `:none`. Weight and influence
 diagnostics are `nothing` when a sparse training cell prevents nuisance fitting.
 
+In calibration checks, expected `(arm, mediator_level)` cell counts of at least
+15–20 under moderate propensity confounding keep conditional coverage near 95%
+across NDE, NIE and TE without extreme accepted fits. Below roughly 10 expected
+observations per cell, refusal rates (`:insufficient_overlap`, usually driven by
+`:sparse_training_cells`) rise sharply; strong propensity confounding also
+degrades conditional coverage even among accepted fits. Because opposing errors
+in NDE and NIE can cancel in TE and mask poor overlap, failing any screen
+withholds the whole decomposition together.
+
 Categorical mediation with `moc` provides plug-in point estimates.
 Cross-fitting and missing-data handling use a single row per observation
 with no time-indexed censoring histories. `mediation_sensitivity` applies to

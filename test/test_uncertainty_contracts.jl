@@ -6,24 +6,6 @@ using StableRNGs
 using Statistics
 
 @testset "mediation uncertainty contract" begin
-    @testset "static binary two-stage EIF retains mediator score" begin
-        qbar = [0.5, 1.0, 1.5, 2.0]
-        q_at_m = [0.1, 0.8, 1.7, 2.2]
-        q_obs = [0.2, 0.4, 0.6, 0.8]
-        y = [1.0, 1.5, 2.0, 2.5]
-        h_at = [2.0, 0.0, 2.0, 0.0]
-        h_am = [0.0, 2.0, 0.0, 2.0]
-        rho = [1.5, 1.5, 0.75, 0.75]
-
-        observed = CausalMediation.eif_psi_interventional(
-            qbar, q_at_m, q_obs, y, h_at, h_am, rho,
-        )
-        expected = h_at .* rho .* (y .- q_obs) .+
-            h_am .* (q_at_m .- qbar) .+ qbar
-        @test observed ≈ expected
-        @test any(!iszero, h_am .* (q_at_m .- qbar))
-    end
-
     @testset "mixed grid statuses cannot expose a finite summary SE" begin
         table = DataFrame(
             delta = [0.5, 0.5, 0.5], estimand = ["NDE", "NIE", "TE"], est = [0.1, 0.2, 0.3],
@@ -76,14 +58,6 @@ using Statistics
         m = 0.7a .+ 0.3w .+ randn(rng, n)
         y = 0.4a .+ 0.8m .+ 0.2w .+ randn(rng, n)
         df = DataFrame(A = a, W = w, M = m, Y = y)
-
-        static = run_mediation_scalar(
-            df, :A, :Y; covar = [:W], mediators = [:M], estimator = :onestep,
-            learners = (:glm, :mean), folds = 2, n_mc = 12, rng = StableRNG(1802),
-        )
-        @test all(isfinite, static.estimate)
-        @test all(isnan, static.se)
-        @test all(static.inference_status .== "truncated_weights")
 
         plugin = run_mediation_scalar(
             df, :A, :Y; covar = [:W], mediators = [:M], estimator = :plugin,

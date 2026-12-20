@@ -119,13 +119,24 @@ end
         @test collect(values(original_w.estimates)) ≈ collect(values(translated_w.estimates)) atol = 1e-6
     end
 
+    @testset "point estimate accuracy against analytic truth" begin
+        df_acc, truth = cluster_mediation_fixture(300)
+        spec_acc = ClusterMediationSpec(:A, :Y; cluster = :id, mediator = :M,
+            confounder = :Z, π = 0.5)
+        result_acc = run_cluster_mediation(spec_acc, df_acc; folds = 3, rng = MersenneTwister(43))
+        for effect in keys(truth)
+            @test abs(result_acc.estimates[effect] - truth[effect]) < 0.12
+            @test result_acc.se[effect] > 0
+        end
+    end
+
     @testset "fitting, weighting, covariance and cluster folds" begin
-        df, truth = cluster_mediation_fixture(500)
+        df, _ = cluster_mediation_fixture(160)
         spec = ClusterMediationSpec(:A, :Y; cluster = :id, mediator = :M,
             confounder = :Z, π = 0.5)
         result = run_cluster_mediation(spec, df; folds = 3, rng = MersenneTwister(43))
-        @test result.diagnostics.n_clusters == 500
-        @test length(result.fold_ids) == 500
+        @test result.diagnostics.n_clusters == 160
+        @test length(result.fold_ids) == 160
         @test all(1 .<= result.fold_ids .<= 3)
         @test result.diagnostics.integration === :exact_gaussian
         @test result.diagnostics.inference_status === :asymptotic
@@ -139,15 +150,11 @@ end
         @test maximum(abs, stable.diagnostics.fold_residual_sums) < 1e-9
         @test size(stable.diagnostics.fold_fluctuations) == (3, 4)
         @test stable.estimates.iime + stable.estimates.isme ≈ stable.estimates.iie
-        @test stable.covariance ≈ cov(stable.influence) / 500
-        for effect in keys(truth)
-            @test abs(result.estimates[effect] - truth[effect]) < 0.12
-            @test result.se[effect] > 0
-        end
+        @test stable.covariance ≈ cov(stable.influence) / 160
         @test result.estimates.ide + result.estimates.iie ≈ result.estimates.stochastic_total
         @test result.estimates.iime + result.estimates.isme ≈ result.estimates.iie
         @test vec(mean(result.influence; dims = 1)) ≈ zeros(6) atol = 1e-12
-        @test result.covariance ≈ cov(result.influence) / 500
+        @test result.covariance ≈ cov(result.influence) / 160
         @test minimum(eigvals(Symmetric(result.covariance))) > -1e-12
         # Joint covariance must preserve the dependence between component estimates.
         @test result.covariance[2, 2] ≈
