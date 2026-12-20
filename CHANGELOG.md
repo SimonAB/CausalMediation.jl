@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-20
+
 ### Changed
 
 - The single categorical mediator one-step estimator checks training-fold
@@ -16,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the total. Inspect `DataFrames.metadata(table, "categorical_overlap")` for
   the scalar fit or `diagnostics.categorical_overlap` for the grid.
   These are empirical safeguards. Plug-in estimates are unchanged.
+- Discrete-treatment propensity ratio fits now use `metalearner = :invmse`
+  (matching continuous/binary treatment fits) to avoid `NNloglik` convergence
+  failures under collinear candidate learners.
 
 ## [0.3.7] - 2026-12-16
 
