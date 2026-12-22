@@ -196,9 +196,15 @@ attempt. Report variation across partitions separately from variation across
 independent datasets.
 
 A well-populated table can still conceal weak conditional overlap when
-treatment depends strongly on covariates. Inspect the direct and indirect
-effects separately, since changes in opposite directions can leave the
-total effect nearly unchanged.
+treatment depends strongly on covariates. Even when all training counts and
+hard refusal checks pass (`inference_status = :available`), `categorical_overlap`
+also records `weak_conditional_overlap` (`Bool`) and `warning_reason`
+(`Union{Nothing, String}`), flagging borderline conditional overlap when
+``\max(\text{squared\_influence\_share}) > 0.20``, ``\max(\text{weight}) > 15``,
+or the `reference` or `active` arm weight effective-sample-size fraction
+(``\mathrm{ESS} / n_{\mathrm{arm}}``) falls below ``0.50``. Inspect the direct
+and indirect effects separately, since changes in opposite directions can leave
+the total effect nearly unchanged.
 
 Categorical mediation with `moc` provides plug-in point estimates.
 Cross-fitting and missing-data handling use a single row per observation
@@ -256,6 +262,14 @@ and cluster-level cross-fitting. It is a different estimand from the
 `MediationSpec` nested-MC path, does not extend that path's uncertainty
 contract, and does not consume an automatic `MediationQuery` certificate
 (`identification=:user_assumed`).
+
+This route retains its experimental status. Even when asymptotic intervals are
+returned (`inference_status = :asymptotic`), `diagnostics.restriction_diagnostics`
+(alongside `diagnostics.unstable_ratio_warning` and `diagnostics.warning_reason`)
+flags fits whenever ``\max |\log \omega| > \log(20)`` before capping or when
+`stabilise = true` is used under unstable ratios or unequal cluster sizes,
+recording that EIF sandwich intervals remain uncalibrated in those regimes while
+`ratio_cap` continues to withhold all uncertainty (`:truncated_weights`).
 
 For the same clustered targets, `fit_bayesian_cluster_mediation` and
 `bayesian_mediation_effects` provide a separate experimental **parametric

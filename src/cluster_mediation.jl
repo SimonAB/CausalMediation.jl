@@ -325,6 +325,51 @@ function _stabilise_cluster_fold!(ψ, R, H, W)
     return ε
 end
 
+const _CLUSTER_MAX_LOG_RATIO_WARNING = log(20.0)
+const _CLUSTER_EXPERIMENTAL_RESTRICTION =
+    "Experimental Gaussian Theorem 2 reference; intervals are not calibrated under unstable density ratios, unequal cluster sizes, or stabilise=true, and are withheld under ratio_cap."
+
+function _cluster_restriction_diagnostics(
+    min_log_ratio, max_log_ratio, unequal_cluster_sizes::Bool,
+    stabilise::Bool, ratio_cap, status::Symbol,
+)
+    max_abs_log_ratio = max(abs(min_log_ratio), abs(max_log_ratio))
+    unstable_ratios = max_abs_log_ratio > _CLUSTER_MAX_LOG_RATIO_WARNING
+    reasons = String[]
+    if unstable_ratios
+        push!(reasons, string(
+            "max_abs_log_ratio=", round(max_abs_log_ratio; digits = 2),
+            " > log(20)=", round(_CLUSTER_MAX_LOG_RATIO_WARNING; digits = 2),
+        ))
+    end
+    if stabilise && (unstable_ratios || unequal_cluster_sizes)
+        context = unstable_ratios && unequal_cluster_sizes ?
+            "unstable ratios and unequal cluster sizes" :
+            (unstable_ratios ? "unstable ratios" : "unequal cluster sizes")
+        push!(reasons, "stabilise=true under " * context * " leaves EIF intervals uncalibrated")
+    end
+    warning_reason = isempty(reasons) ? nothing :
+        "Retained experimental restriction triggered (" * join(reasons, "; ") * ")."
+    return (
+        max_abs_log_ratio = max_abs_log_ratio,
+        unequal_cluster_sizes = unequal_cluster_sizes,
+        unstable_ratio_warning = !isempty(reasons),
+        warning_reason = warning_reason,
+        restriction_diagnostics = (
+            experimental = true,
+            unstable_ratio_warning = !isempty(reasons),
+            warning_reason = warning_reason,
+            max_abs_log_ratio = max_abs_log_ratio,
+            ratio_warning_threshold = _CLUSTER_MAX_LOG_RATIO_WARNING,
+            unequal_cluster_sizes = unequal_cluster_sizes,
+            stabilise = stabilise,
+            ratio_cap = ratio_cap,
+            inference_status = status,
+            restriction = _CLUSTER_EXPERIMENTAL_RESTRICTION,
+        ),
+    )
+end
+
 """
     run_cluster_mediation(spec, data; folds=5, ratio_cap=nothing, stabilise=false,
                           rng=Random.default_rng())
@@ -436,14 +481,20 @@ function run_cluster_mediation(spec::ClusterMediationSpec, data::AbstractDataFra
         se = collect(values(se)), inference_status = fill(status, length(names)))
     table.lower = table.estimate - critical * table.se
     table.upper = table.estimate + critical * table.se
-    diagnostics = (n_clusters = K, total_weight = sum(W), weighting = spec.weighting,
+    unequal_cluster_sizes = any(O -> O.N != first(records).N, records)
+    restriction = _cluster_restriction_diagnostics(
+        min_log_ratio, max_log_ratio, unequal_cluster_sizes,
+        stabilise, ratio_cap, status,
+    )
+    diagnostics = merge((n_clusters = K, total_weight = sum(W), weighting = spec.weighting,
         integration = :exact_gaussian, nuisance_model = :gaussian_random_intercept_quadratic,
         inference_status = status, π = spec.π, folds = folds, ratio_cap = ratio_cap,
         min_log_ratio = min_log_ratio, max_log_ratio = max_log_ratio,
         capped_fraction = n_capped / n_ratios,
         stabilise = stabilise, fold_fluctuations = fold_fluctuations,
         fold_residual_sums = fold_residual_sums,
-        identification = :user_assumed, source = "Ham, Cheng & Li (2026), Theorem 2")
+        identification = :user_assumed, source = "Ham, Cheng & Li (2026), Theorem 2"),
+        restriction)
     return (; spec, estimates, se, covariance, influence, table,
         cluster_ids = getproperty.(records, :id), fold_ids, diagnostics)
 end

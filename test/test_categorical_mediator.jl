@@ -34,10 +34,14 @@ using CausalTargeted: discrete_static_policy
     @test effect_value(one_step, "NIE") ≈ 1.3 atol = 0.15
     overlap = metadata(one_step, "categorical_overlap")
     @test overlap.reason === :none
+    @test overlap.weak_conditional_overlap === false
+    @test overlap.warning_reason === nothing
     @test overlap.arms == (0.0, 1.0)
     @test overlap.mediator_levels == ["high", "low", "mid"]
     @test sum(overlap.training_counts) == [40 240 120; 200 40 160]
     @test overlap.weights.cross_arm.effective_sample_size >= overlap.limits.min_effective_sample_size
+    @test overlap.weights.reference.ess_fraction > 0.5
+    @test overlap.weights.active.ess_fraction > 0.5
 
     factor = DataFrames.transform(df, :A => ByRow(a -> a == 0 ? "reference" : "active") => :A)
     spec = MediationSpec(:A, :Y; mediators = [:M], covariates = [:W],
@@ -81,6 +85,8 @@ using CausalTargeted: discrete_static_policy
         @test sum(count[2, 2] for count in diag.training_counts) == 1
         @test diag.weights === nothing
         @test diag.squared_influence_share === nothing
+        @test diag.weak_conditional_overlap === false
+        @test diag.warning_reason === nothing
         check_refused(one_step_fit(sparse; weight_truncation = true), :sparse_training_cells)
         check_refused(one_step_fit(filter(row -> row.A == 0, df)), :sparse_training_cells)
 
@@ -109,6 +115,32 @@ using CausalTargeted: discrete_static_policy
         outlier.Y[1] += 1e6
         diag = check_refused(one_step_fit(outlier), :concentrated_influence)
         @test maximum(values(diag.squared_influence_share)) > diag.limits.max_squared_influence_share
+
+        # Moderate-strong confounding where all training counts pass and status is :available,
+        # yet conditional overlap is weak enough to trigger the structured warning.
+        rng_weak = StableRNG(31201)
+        n_weak = 400
+        w_weak = randn(rng_weak, n_weak)
+        a_weak = Int.(rand(rng_weak, n_weak) .< 1 ./ (1 .+ exp.(-1.5 .* w_weak)))
+        u_weak = rand(rng_weak, n_weak)
+        m_weak = ifelse.(u_weak .< ifelse.(a_weak .== 1, 0.25, 0.55), "low",
+            ifelse.(u_weak .< ifelse.(a_weak .== 1, 0.60, 0.85), "mid", "high"))
+        y_weak = 2.0 .* a_weak .+ w_weak .+ (m_weak .== "mid") .+ 3.0 .* (m_weak .== "high") .+
+            randn(rng_weak, n_weak)
+        df_weak = DataFrame(A = a_weak, W = w_weak, M = m_weak, Y = y_weak)
+        tab_weak = run_mediation_scalar(
+            df_weak, :A, :Y; covar = [:W], mediators = [:M], folds = 3,
+            learners = (:glm,), estimator = :onestep, weight_truncation = false,
+            rng = StableRNG(31202),
+        )
+        @test all(==("available"), tab_weak.inference_status)
+        @test all(isfinite, tab_weak.se)
+        ov_weak = metadata(tab_weak, "categorical_overlap")
+        @test ov_weak.reason === :none
+        @test all(count -> minimum(count) >= ov_weak.limits.min_training_count, ov_weak.training_counts)
+        @test ov_weak.weak_conditional_overlap === true
+        @test ov_weak.warning_reason isa String
+        @test occursin("Weak conditional overlap", ov_weak.warning_reason)
     end
 
     shift_grid = run_mediation_grid(

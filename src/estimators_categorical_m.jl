@@ -60,6 +60,12 @@ const _CATEGORICAL_OVERLAP_LIMITS = (
     max_squared_influence_share = 0.5,
 )
 
+const _CATEGORICAL_OVERLAP_WARNING_LIMITS = (
+    max_squared_influence_share = 0.20,
+    max_weight = 15.0,
+    min_arm_ess_fraction = 0.50,
+)
+
 function _categorical_fold_support(a, labels, arms, levels, test_folds)
     arm_index = Dict(arm => i for (i, arm) in enumerate(arms))
     level_index = Dict(level => i for (i, level) in enumerate(levels))
@@ -77,12 +83,58 @@ function _categorical_fold_support(a, labels, arms, levels, test_folds)
 end
 
 function _categorical_weight_summary(weights)
-    all(isfinite, weights) || return (effective_sample_size = 0.0, mean_weight = Inf)
+    all(isfinite, weights) || return (
+        effective_sample_size = 0.0,
+        mean_weight = Inf,
+        max_weight = Inf,
+        ess_fraction = 0.0,
+    )
     scale = maximum(weights)
-    iszero(scale) && return (effective_sample_size = 0.0, mean_weight = 0.0)
+    iszero(scale) && return (
+        effective_sample_size = 0.0,
+        mean_weight = 0.0,
+        max_weight = 0.0,
+        ess_fraction = 0.0,
+    )
     scaled = weights ./ scale
-    return (effective_sample_size = sum(scaled)^2 / sum(abs2, scaled),
-            mean_weight = mean(scaled) * scale)
+    ess = sum(scaled)^2 / sum(abs2, scaled)
+    n_active = count(!iszero, weights)
+    return (
+        effective_sample_size = ess,
+        mean_weight = mean(scaled) * scale,
+        max_weight = scale,
+        ess_fraction = n_active == 0 ? 0.0 : ess / n_active,
+    )
+end
+
+function _categorical_overlap_warning(weight_summary, influence_share, warning_limits)
+    reasons = String[]
+    max_share = maximum(values(influence_share))
+    if max_share > warning_limits.max_squared_influence_share
+        push!(reasons, string(
+            "max_squared_influence_share=", round(max_share; digits = 3),
+            " > ", warning_limits.max_squared_influence_share,
+        ))
+    end
+    max_weight = maximum(w -> w.max_weight, values(weight_summary))
+    if max_weight > warning_limits.max_weight
+        push!(reasons, string(
+            "max_weight=", round(max_weight; digits = 2),
+            " > ", warning_limits.max_weight,
+        ))
+    end
+    min_ess_frac = min(weight_summary.reference.ess_fraction, weight_summary.active.ess_fraction)
+    if min_ess_frac < warning_limits.min_arm_ess_fraction
+        push!(reasons, string(
+            "min_arm_ess_fraction=", round(min_ess_frac; digits = 3),
+            " < ", warning_limits.min_arm_ess_fraction,
+        ))
+    end
+    isempty(reasons) && return (weak_conditional_overlap = false, warning_reason = nothing)
+    return (
+        weak_conditional_overlap = true,
+        warning_reason = "Weak conditional overlap (" * join(reasons, "; ") * ").",
+    )
 end
 
 function _categorical_influence_share(score)
@@ -177,6 +229,7 @@ function _interventional_effects_categorical_m(
         diagnostics = (;
             arms, mediator_levels = levels, training_counts = counts, limits,
             weights = nothing, squared_influence_share = nothing, reason = :none,
+            weak_conditional_overlap = false, warning_reason = nothing,
         )
         if any(count -> minimum(count) < limits.min_training_count, counts)
             return _categorical_overlap_result(
@@ -286,8 +339,11 @@ function _interventional_effects_categorical_m(
         else
             :none
         end
+        warning = _categorical_overlap_warning(
+            weight_summary, influence_share, _CATEGORICAL_OVERLAP_WARNING_LIMITS,
+        )
         diagnostics = merge(diagnostics, (; weights = weight_summary,
-            squared_influence_share = influence_share, reason))
+            squared_influence_share = influence_share, reason), warning)
         return _categorical_overlap_result(
             scores, ipcw_w, reason === :none ? status : :insufficient_overlap, diagnostics,
         )

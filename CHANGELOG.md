@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-22
+
 ### Added
 
-- `joint_decomposition` reports joint sampling covariance for additive direct, indirect and total effects when aligned unit scores support inference.
+- `joint_decomposition` reports joint sampling covariance for additive direct, indirect and total effects when aligned unit scores support inference, and `CausalDynamics.joint_uncertainty(::MediationResult; context, retain)` converts mediation fits directly into `JointUncertainty`.
+- Categorical mediation diagnostics include `weak_conditional_overlap` and `warning_reason` to flag borderline propensity/mediator weight concentration even when training-fold counts pass.
+- `run_cluster_mediation` diagnostics include `restriction_diagnostics`, `unstable_ratio_warning`, and `warning_reason` to document retained experimental restrictions under unstable density ratios or stabilised unequal-size fits.
 
 ### Documentation
 

@@ -1,7 +1,7 @@
 name = "CausalMediation"
 uuid = "f5484d8f-70ea-4f9b-aeb6-8bd66abb6736"
 license = "MIT"
-version = "0.3.8"
+version = "0.3.9"
 authors = ["Simon A. Babayan <simon.babayan@glasgow.ac.uk>"]
 repo = "https://github.com/SimonAB/CausalMediation.jl.git"
 
@@ -26,7 +26,7 @@ Lux = "b2108857-7c20-44ae-9111-449ecde12c47"
 CausalMediationLuxExt = "Lux"
 
 [compat]
-CausalDynamics = "0.9, 0.10"
+CausalDynamics = "0.10.3"
 CausalTargeted = "0.9"
 DataFrames = "1"
 Distributions = "0.25"

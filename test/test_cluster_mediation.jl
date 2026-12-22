@@ -213,4 +213,69 @@ end
         nonfinite.Z[1] = Inf
         @test_throws ArgumentError run_cluster_mediation(spec, nonfinite)
     end
+
+    @testset "experimental restriction and unstable-ratio diagnostics" begin
+        function sim_regime(K, sizes, γ, σ_wz, σ_wm, seed)
+            rng = MersenneTwister(seed)
+            out = DataFrame(id = Int[], A = Int[], Z = Float64[], M = Float64[], Y = Float64[])
+            for k in 1:K
+                N = sizes[k]
+                A = Int(rand(rng) < 0.5)
+                Z = 0.1A .+ 0.10randn(rng) .+ σ_wz * randn(rng, N)
+                M = 0.1A .+ γ * Z .+ 0.10randn(rng) .+ σ_wm * randn(rng, N)
+                peer_M = (sum(M) .- M) ./ (N - 1)
+                Y = 0.4A .+ 0.2Z .+ 0.6M .+ 0.25peer_M .+
+                    0.15(1 + A) .* Z .* M .+ 0.2randn(rng) .+ 0.3randn(rng, N)
+                append!(out, DataFrame(id = fill(k, N), A = fill(A, N), Z = Z, M = M, Y = Y))
+            end
+            return out
+        end
+
+        spec = ClusterMediationSpec(:A, :Y; cluster = :id, mediator = :M, confounder = :Z)
+
+        df_good = sim_regime(80, fill(6, 80), 0.15, 0.45, 0.65, 31401)
+        res_good = run_cluster_mediation(spec, df_good; folds = 3, rng = MersenneTwister(31402))
+        @test res_good.diagnostics.max_abs_log_ratio <= log(20.0)
+        @test res_good.diagnostics.unequal_cluster_sizes === false
+        @test res_good.diagnostics.unstable_ratio_warning === false
+        @test res_good.diagnostics.warning_reason === nothing
+        @test res_good.diagnostics.restriction_diagnostics.experimental === true
+        @test res_good.diagnostics.restriction_diagnostics.unstable_ratio_warning === false
+        @test res_good.diagnostics.restriction_diagnostics.warning_reason === nothing
+        @test !isempty(res_good.diagnostics.restriction_diagnostics.restriction)
+
+        res_good_stab = run_cluster_mediation(spec, df_good; folds = 3, stabilise = true,
+            rng = MersenneTwister(31402))
+        @test res_good_stab.diagnostics.unstable_ratio_warning === false
+        @test res_good_stab.diagnostics.warning_reason === nothing
+
+        df_unequal = sim_regime(100, repeat([3, 5], 50), 0.05, 0.25, 0.70, 31409)
+        res_unequal_raw = run_cluster_mediation(spec, df_unequal; folds = 3,
+            rng = MersenneTwister(31410))
+        @test res_unequal_raw.diagnostics.max_abs_log_ratio <= log(20.0)
+        @test res_unequal_raw.diagnostics.unequal_cluster_sizes === true
+        @test res_unequal_raw.diagnostics.unstable_ratio_warning === false
+
+        res_unequal_stab = run_cluster_mediation(spec, df_unequal; folds = 3, stabilise = true,
+            rng = MersenneTwister(31410))
+        @test res_unequal_stab.diagnostics.unstable_ratio_warning === true
+        @test res_unequal_stab.diagnostics.warning_reason isa String
+        @test occursin("unequal cluster sizes", res_unequal_stab.diagnostics.warning_reason)
+        @test res_unequal_stab.diagnostics.restriction_diagnostics.unstable_ratio_warning === true
+
+        df_bad = sim_regime(80, fill(6, 80), 0.85, 0.65, 0.45, 31405)
+        res_bad = run_cluster_mediation(spec, df_bad; folds = 3, rng = MersenneTwister(31406))
+        @test res_bad.diagnostics.max_abs_log_ratio > log(20.0)
+        @test res_bad.diagnostics.unstable_ratio_warning === true
+        @test res_bad.diagnostics.warning_reason isa String
+        @test occursin("max_abs_log_ratio", res_bad.diagnostics.warning_reason)
+        @test res_bad.diagnostics.restriction_diagnostics.unstable_ratio_warning === true
+        @test res_bad.diagnostics.restriction_diagnostics.experimental === true
+
+        res_bad_cap = run_cluster_mediation(spec, df_bad; folds = 3, ratio_cap = 20.0,
+            rng = MersenneTwister(31406))
+        @test res_bad_cap.diagnostics.inference_status === :truncated_weights
+        @test res_bad_cap.diagnostics.unstable_ratio_warning === true
+        @test res_bad_cap.diagnostics.restriction_diagnostics.inference_status === :truncated_weights
+    end
 end
