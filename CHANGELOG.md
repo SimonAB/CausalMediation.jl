@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `joint_decomposition` reports joint sampling covariance for additive direct, indirect and total effects when aligned unit scores support inference.
 
+### Documentation
+
+- Explain why sparse arm-by-level counts make availability sensitive to
+  cross-fitting partitions and how to report refusals alongside coverage.
+
 ## [0.3.8] - 2026-12-20
 
 ### Changed

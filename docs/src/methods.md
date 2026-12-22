@@ -180,14 +180,25 @@ effect. `reason` gives the first failed screen (`:sparse_training_cells`,
 `:unstable_weights` or `:concentrated_influence`) or `:none`. Weight and influence
 diagnostics are `nothing` when a sparse training cell prevents nuisance fitting.
 
-In calibration checks, expected `(arm, mediator_level)` cell counts of at least
-15–20 under moderate propensity confounding keep conditional coverage near 95%
-across NDE, NIE and TE without extreme accepted fits. Below roughly 10 expected
-observations per cell, refusal rates (`:insufficient_overlap`, usually driven by
-`:sparse_training_cells`) rise sharply; strong propensity confounding also
-degrades conditional coverage even among accepted fits. Because opposing errors
-in NDE and NIE can cancel in TE and mask poor overlap, failing any screen
-withholds the whole decomposition together.
+Inspect the training counts for **both** arms. With three folds and five
+observations in an arm-by-level cell, the only held-out allocation that leaves
+at least three in every training set is two, two and one, in any order.
+A different partition of the same subjects can therefore change whether
+inference is available. Even if the counts pass, the weights or the influence
+scores can still fail their checks.
+
+Prespecify the partition for the main analysis. To assess sensitivity, repeat
+the fit with separate seeds on the same subjects and retain every refusal
+and its reason. Choosing the first successful partition changes which fits
+enter the analysis. When reporting simulation coverage, give both the fraction
+of available intervals covering the target and the number covering it per
+attempt. Report variation across partitions separately from variation across
+independent datasets.
+
+A well-populated table can still conceal weak conditional overlap when
+treatment depends strongly on covariates. Inspect the direct and indirect
+effects separately, since changes in opposite directions can leave the
+total effect nearly unchanged.
 
 Categorical mediation with `moc` provides plug-in point estimates.
 Cross-fitting and missing-data handling use a single row per observation
