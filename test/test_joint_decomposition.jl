@@ -1,5 +1,5 @@
 using Test, DataFrames, Statistics, CausalMediation, StableRNGs
-import CausalTargeted
+import CausalDynamics, CausalTargeted
 
 @testset "Sampling covariance of an additive decomposition" begin
     d0 = CausalTargeted.discrete_recode_policy(Dict("1" => "0"))
@@ -42,6 +42,12 @@ import CausalTargeted
         else
             @test joint.covariance[3,3] ≈ fit.se.te^2
             @test joint.covariance[3,3] ≈ fit.se.nde^2 + fit.se.nie^2 + 2joint.covariance[1,2]
+            ctx = (population=:study, unit=:subject, conditioning=:baseline, pairing=:mediation)
+            u = CausalDynamics.joint_uncertainty(collect(joint.labels), joint.point;
+                kind=:sampling, context=ctx, covariance=joint.covariance)
+            null_c = CausalDynamics.contrast_uncertainty(u, (nde=1.0, nie=1.0, te=-1.0))
+            @test null_c.status === :available
+            @test 0.0 <= only(CausalDynamics.joint_covariance(null_c)) <= 1e-14
         end
     end
 end

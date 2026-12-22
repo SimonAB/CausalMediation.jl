@@ -398,7 +398,9 @@ coordinates are linearly dependent, so do not invert this matrix.
 The calculation uses the sample covariance of independent-unit scores
 divided by the number of units. It checks additivity and agreement with
 all three reported standard errors. If any component is withheld,
-`covariance` is `nothing` and `status` records the reason. A grid summary
-with no retained unit scores returns `:no_joint_scores`. The original
-point estimates remain in `point`. Clustered fits have a separate
-cluster-level covariance calculation.
+`covariance` is `nothing` and `status` records the reason (checked before
+score retention, so unsupported continuous-policy grids report
+`:unsupported_policy` or `:mixed`). An otherwise eligible grid summary
+with no retained unit scores (such as a zero-shift grid) returns
+`:no_joint_scores`. The original point estimates remain in `point`.
+Clustered fits have a separate cluster-level covariance calculation.
