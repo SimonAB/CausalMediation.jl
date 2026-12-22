@@ -374,3 +374,20 @@ estimates the mediation functionals supported by its `MediationSpec` and does no
 claim a general counterfactual-data identification algorithm. A future bridge
 should consume an explicit identification certificate rather than infer
 cross-world information from the mediator data frame.
+
+## How much do the two components vary together?
+
+For a discrete fit with aligned scores, call `joint_decomposition(fit)`.
+The order is `(:nde, :nie, :te)`. If the direct and indirect contributions
+move in opposite directions, their total can be much more precise than either
+component. The sampling variance of the total equals the sum of the first
+two diagonal entries plus twice the off-diagonal covariance. The three
+coordinates are linearly dependent, so do not invert this matrix.
+
+The calculation uses the sample covariance of independent-unit scores
+divided by the number of units. It checks additivity and agreement with
+all three reported standard errors. If any component is withheld,
+`covariance` is `nothing` and `status` records the reason. A grid summary
+with no retained unit scores returns `:no_joint_scores`. The original
+point estimates remain in `point`. Clustered fits have a separate
+cluster-level covariance calculation.

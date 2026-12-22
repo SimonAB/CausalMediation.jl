@@ -36,6 +36,7 @@ assert_causal_mediator_paths!
 MediationRelationKinds
 assert_moc_for_ri!
 decompose
+joint_decomposition
 ```
 
 ## Identification bridge

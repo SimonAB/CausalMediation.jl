@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `joint_decomposition` reports joint sampling covariance for additive direct, indirect and total effects when aligned unit scores support inference.
+
 ## [0.3.8] - 2026-12-20
 
 ### Changed

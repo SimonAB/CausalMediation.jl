@@ -394,3 +394,43 @@ function decompose(result::MediationResult)
     end
     return (te = est.te, nde = est.nde, nie = est.nie)
 end
+
+"""
+    joint_decomposition(result::MediationResult)
+
+Return the sampling covariance for the direct, indirect and total estimates
+in that order, using aligned independent-unit scores retained by a discrete
+mediation fit. The result includes the original points even when inference
+is withheld. A missing covariance is represented by `nothing` and a reason.
+A grid summary without unit contributions cannot reconstruct dependence
+from marginal standard errors.
+"""
+function joint_decomposition(result::MediationResult)
+    labels = (:nde, :nie, :te)
+    point = result.estimates
+    unavailable(reason) = (; labels, point, status = reason, covariance = nothing)
+    status = get(result.se, :inference_status, :unavailable)
+    diag_status = get(result.diagnostics, :inference_status, status)
+    diag_status === status || return unavailable(:inconsistent_status)
+    status in (:available, :trivial) || return unavailable(status)
+    all(k -> haskey(point, k) && haskey(result.influence, k) && haskey(result.se, k), labels) ||
+        return unavailable(:missing_components)
+    scores = map(k -> result.influence[k], labels)
+    n = length(first(scores))
+    n >= 2 || return unavailable(:no_joint_scores)
+    all(x -> x isa AbstractVector && length(x) == n && all(isfinite, x), scores) ||
+        return unavailable(:invalid_influence)
+    all(k -> isfinite(point[k]) && isfinite(result.se[k]) && result.se[k] >= 0, labels) ||
+        return unavailable(:invalid_components)
+    # An additive decomposition has a singular joint covariance by construction.
+    direct, indirect, total = scores
+    isapprox(direct + indirect, total; atol = 1e-12, rtol = 1e-9) ||
+        return unavailable(:nonadditive_scores)
+    isapprox(point.nde + point.nie, point.te; atol = 1e-12, rtol = 1e-9) ||
+        return unavailable(:nonadditive_estimates)
+    covariance = cov(hcat(scores...)) / n
+    all(isfinite, covariance) && all(i -> isapprox(sqrt(covariance[i, i]),
+        result.se[labels[i]]; rtol = 1e-8, atol = 1e-12), 1:3) ||
+        return unavailable(:inconsistent_variance)
+    return (; labels, point, status, covariance)
+end

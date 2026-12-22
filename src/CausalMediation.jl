@@ -73,7 +73,7 @@ export assert_causal_mediator_paths!, MediationRelationKinds
 export plan_mediation, spec_from_identification
 export run_mediation, run_mediation_grid, run_mediation_scalar
 export run_mediation_scalar_ppl, run_tmle3_nde
-export decompose, decompose_mediation_eif
+export decompose, decompose_mediation_eif, joint_decomposition
 export eif_psi_interventional, mediator_density_ratio_vs_obs
 export MediationFoldCache, build_mediation_fold_cache
 export prepare_ppl_mediation_spec, conjugate_mediation_bootstrap

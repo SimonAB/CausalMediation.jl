@@ -18,6 +18,7 @@ const _CORE_ONLY = get(ENV, "CAUSALMEDIATION_CORE_ONLY", "0") == "1"
     include("test_mediation_oracles.jl")
     include("test_truncation_contract.jl")
     include("test_uncertainty_contracts.jl")
+    include("test_joint_decomposition.jl")
     @testset "mediation sweep validation" begin
         good = DataFrame(n_mc = [16], estimand = ["TE"], est = [0.2], se = [0.1])
         @test validate_mediation_sweep(good).valid
