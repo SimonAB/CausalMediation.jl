@@ -404,3 +404,13 @@ score retention, so unsupported continuous-policy grids report
 with no retained unit scores (such as a zero-shift grid) returns
 `:no_joint_scores`. The original point estimates remain in `point`.
 Clustered fits have a separate cluster-level covariance calculation.
+
+To pass the decomposition into CausalDynamics uncertainty propagation, call
+`CausalDynamics.joint_uncertainty(fit; context=..., retain=false)`. When
+`joint_decomposition(fit)` is `:available`, `retain=false` forwards the
+``3 \times 3`` analytical covariance (`source=:analytic`), whereas `retain=true`
+forwards the aligned unit influence rows (`source=:influence`) so linear
+contrasts such as ``\mathrm{NDE} - \mathrm{NIE}`` can be evaluated with
+`CausalDynamics.contrast_uncertainty`. Withheld or unavailable fits retain
+their refusal `status`, point estimates and coordinate labels with
+`covariance=nothing`.

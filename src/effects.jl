@@ -434,3 +434,66 @@ function joint_decomposition(result::MediationResult)
         return unavailable(:inconsistent_variance)
     return (; labels, point, status, covariance)
 end
+
+"""
+    CausalDynamics.joint_uncertainty(fit::MediationResult; context=..., retain=false) -> CausalDynamics.JointUncertainty
+
+Wrap [`joint_decomposition`](@ref) as a `CausalDynamics.JointUncertainty`
+object for downstream contrast and propagation checks.
+
+When `joint_decomposition(fit)` is `:available`, `retain=true` retains the
+aligned unit influence rows `(nde, nie, te)` with `source=:influence` and
+sequential integer `ids`, whereas `retain=false` passes the analytical joint
+covariance matrix with `source=:analytic`. When inference is unavailable or
+withheld, `covariance` is `nothing` and the refusal `status` is preserved
+alongside the point estimates and coordinate labels.
+"""
+function CausalDynamics.joint_uncertainty(
+    fit::MediationResult;
+    context::NamedTuple = (
+        population = :observed_sample,
+        unit = :subject,
+        conditioning = :baseline,
+        pairing = :mediation_decomposition,
+    ),
+    retain::Bool = false,
+)
+    jd = joint_decomposition(fit)
+    labels = collect(Symbol, jd.labels)
+    est = Float64[get(jd.point, k, NaN) for k in labels]
+    if jd.status === :available
+        if retain
+            rows = hcat(fit.influence.nde, fit.influence.nie, fit.influence.te)
+            n = size(rows, 1)
+            return CausalDynamics.joint_uncertainty(
+                labels, est;
+                kind = :sampling,
+                context = context,
+                rows = rows,
+                ids = collect(1:n),
+                source = :influence,
+                retain = true,
+            )
+        end
+        return CausalDynamics.joint_uncertainty(
+            labels, est;
+            kind = :sampling,
+            context = context,
+            covariance = jd.covariance,
+            source = :analytic,
+            retain = false,
+        )
+    end
+    if all(isfinite, est)
+        return CausalDynamics.joint_uncertainty(
+            labels, est;
+            kind = :sampling,
+            context = context,
+            status = jd.status,
+        )
+    end
+    all(k -> haskey(context, k) && !ismissing(context[k]) && context[k] !== nothing,
+        (:population, :conditioning, :unit)) || throw(ArgumentError("incomplete context"))
+    meta = (; kind = :sampling, context, source = :analytic, iid = false, n = 0, diagnostics = (;))
+    return CausalDynamics.JointUncertainty(labels, est, nothing, nothing, nothing, meta, jd.status)
+end

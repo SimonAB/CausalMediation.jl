@@ -39,6 +39,11 @@ import CausalDynamics, CausalTargeted
         @test joint.status === (capped ? :truncated_weights : :available)
         if capped
             @test isnothing(joint.covariance)
+            u_cap = CausalDynamics.joint_uncertainty(fit)
+            @test u_cap.status === :truncated_weights
+            @test CausalDynamics.joint_covariance(u_cap) === nothing
+            @test u_cap.labels == [:nde, :nie, :te]
+            @test u_cap.estimate == [fit.estimates.nde, fit.estimates.nie, fit.estimates.te]
         else
             @test joint.covariance[3,3] ≈ fit.se.te^2
             @test joint.covariance[3,3] ≈ fit.se.nde^2 + fit.se.nie^2 + 2joint.covariance[1,2]
@@ -48,6 +53,38 @@ import CausalDynamics, CausalTargeted
             null_c = CausalDynamics.contrast_uncertainty(u, (nde=1.0, nie=1.0, te=-1.0))
             @test null_c.status === :available
             @test 0.0 <= only(CausalDynamics.joint_covariance(null_c)) <= 1e-14
+
+            expected_diff_var = var(fit.influence.nde .- fit.influence.nie) / length(fit.influence.nde)
+            for ret in (false, true)
+                u_fit = CausalDynamics.joint_uncertainty(fit; retain = ret)
+                @test u_fit.status === :available
+                @test u_fit.labels == [:nde, :nie, :te]
+                @test u_fit.estimate ≈ [fit.estimates.nde, fit.estimates.nie, fit.estimates.te]
+                @test Matrix(CausalDynamics.joint_covariance(u_fit)) ≈ joint.covariance
+                @test isnothing(u_fit.rows) == !ret
+
+                null_fit = CausalDynamics.contrast_uncertainty(u_fit, (nde = 1.0, nie = 1.0, te = -1.0))
+                @test null_fit.status === :available
+                @test 0.0 <= only(CausalDynamics.joint_covariance(null_fit)) <= 1e-14
+
+                diff_fit = CausalDynamics.contrast_uncertainty(u_fit, (nde = 1.0, nie = -1.0, te = 0.0))
+                @test diff_fit.status === :available
+                @test diff_fit.estimate ≈ [fit.estimates.nde - fit.estimates.nie]
+                @test only(CausalDynamics.joint_covariance(diff_fit)) ≈ expected_diff_var
+            end
+
+            u_ctx = CausalDynamics.joint_uncertainty(fit; context = ctx)
+            @test u_ctx.metadata.context == ctx
         end
     end
+
+    nan_est = (nde = NaN, nie = NaN, te = NaN)
+    nan_se = (nde = NaN, nie = NaN, te = NaN, inference_status = :insufficient_overlap)
+    nan_ic = (nde = fill(NaN, 4), nie = fill(NaN, 4), te = fill(NaN, 4))
+    nan_fit = MediationResult(spec, nan_est, nan_se, nan_ic, (; inference_status = :insufficient_overlap), DataFrame())
+    u_nan = CausalDynamics.joint_uncertainty(nan_fit)
+    @test u_nan.status === :insufficient_overlap
+    @test CausalDynamics.joint_covariance(u_nan) === nothing
+    @test u_nan.labels == [:nde, :nie, :te]
+    @test all(isnan, u_nan.estimate)
 end
