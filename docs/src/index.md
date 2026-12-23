@@ -205,7 +205,7 @@ Pkg.add("CausalMediation")
 using CausalMediation
 ```
 
-Requires Julia **1.12+**, CausalDynamics **0.5+**, and CausalTargeted **0.5+**.
+Requires Julia **1.13+**.
 Development tip of `main`: `Pkg.add(url="https://github.com/SimonAB/CausalMediation.jl.git")`.
 
 From a local clone:
