@@ -1,4 +1,5 @@
 using Test, CausalMediation, DataFrames, Random, Statistics, LinearAlgebra
+import CausalDynamics
 
 # Canonical targets/scores and intercept fluctuation: Ham, Cheng & Li (2026),
 # Theorem 2, Table 1 and Appendix I.2. https://doi.org/10.48550/arXiv.2611.11903
@@ -277,5 +278,130 @@ end
         @test res_bad_cap.diagnostics.inference_status === :truncated_weights
         @test res_bad_cap.diagnostics.unstable_ratio_warning === true
         @test res_bad_cap.diagnostics.restriction_diagnostics.inference_status === :truncated_weights
+    end
+
+    @testset "overlap / density-ratio gate and joint_uncertainty bridge" begin
+        spec = ClusterMediationSpec(:A, :Y; cluster = :id, mediator = :M, confounder = :Z)
+
+        # Well-overlapped synthetic regime stays :asymptotic and bridges to JointUncertainty
+        rng_well = MersenneTwister(41001)
+        df_well = DataFrame(id = Int[], A = Int[], Z = Float64[], M = Float64[], Y = Float64[])
+        for k in 1:60
+            N = 5
+            A = k <= 30 ? 0 : 1
+            Z = 0.1A .+ 0.10randn(rng_well) .+ 0.50randn(rng_well, N)
+            M = 0.1A .+ 0.15Z .+ 0.10randn(rng_well) .+ 0.65randn(rng_well, N)
+            peer_M = (sum(M) .- M) ./ (N - 1)
+            Y = 0.4A .+ 0.2Z .+ 0.6M .+ 0.25peer_M .+ 0.2randn(rng_well) .+ 0.3randn(rng_well, N)
+            append!(df_well, DataFrame(id = fill(k, N), A = fill(A, N), Z = Z, M = M, Y = Y))
+        end
+        res_well = run_cluster_mediation(spec, df_well; folds = 3, rng = MersenneTwister(41002))
+        @test res_well isa ClusterMediationResult
+        @test res_well.diagnostics.inference_status === :asymptotic
+        @test res_well.diagnostics.max_log_ratio_gate == 15.0
+        @test res_well.diagnostics.overlap_gate_triggered === false
+        @test all(isfinite, values(res_well.se))
+        @test all(isfinite, res_well.table.lower)
+        @test all(isfinite, res_well.table.upper)
+        @test all(==(Symbol(:asymptotic)), res_well.table.inference_status)
+
+        u_cov = CausalDynamics.joint_uncertainty(res_well)
+        @test u_cov.status === :available
+        @test u_cov.labels == [:ide, :iie, :iime, :isme, :stochastic_total, :te]
+        @test u_cov.estimate ≈ collect(values(res_well.estimates))
+        @test Matrix(CausalDynamics.joint_covariance(u_cov)) ≈ res_well.covariance
+        @test isnothing(u_cov.rows)
+
+        u_inf = CausalDynamics.joint_uncertainty(res_well; retain = :influence)
+        @test u_inf.status === :available
+        @test Matrix(CausalDynamics.joint_covariance(u_inf)) ≈ res_well.covariance
+        @test !isnothing(u_inf.rows)
+        @test u_inf.ids == res_well.cluster_ids
+
+        sum_contrast = CausalDynamics.contrast_uncertainty(
+            u_cov, (ide = 1.0, iie = 1.0, iime = 0.0, isme = 0.0, stochastic_total = -1.0, te = 0.0),
+        )
+        @test sum_contrast.status === :available
+        @test 0.0 <= only(CausalDynamics.joint_covariance(sum_contrast)) <= 1e-12
+
+        # Tight threshold triggers :inadequate_overlap; Inf disables the log-ratio gate
+        res_tight = run_cluster_mediation(spec, df_well; folds = 3, max_log_ratio_gate = 0.5,
+            rng = MersenneTwister(41002))
+        @test res_tight.diagnostics.inference_status === :inadequate_overlap
+        @test res_tight.diagnostics.overlap_gate_triggered === true
+        @test :max_log_ratio_exceeded in res_tight.diagnostics.overlap_gate_reasons
+        @test all(isnan, values(res_tight.se))
+        @test all(isnan, res_tight.covariance)
+        @test all(isnan, res_tight.influence)
+        @test all(isnan, res_tight.table.se)
+        @test all(isnan, res_tight.table.lower)
+        @test all(isnan, res_tight.table.upper)
+        @test all(==(Symbol(:inadequate_overlap)), res_tight.table.inference_status)
+
+        u_tight = CausalDynamics.joint_uncertainty(res_tight)
+        @test u_tight.status === :unavailable
+        @test CausalDynamics.joint_covariance(u_tight) === nothing
+
+        res_disabled = run_cluster_mediation(spec, df_well; folds = 3, max_log_ratio_gate = Inf,
+            rng = MersenneTwister(41002))
+        @test res_disabled.diagnostics.inference_status === :asymptotic
+        @test res_disabled.diagnostics.max_log_ratio_gate == Inf
+
+        # Poor-overlap synthetic clusters produce extreme log density ratios (> 10.0)
+        rng_poor = MersenneTwister(41003)
+        df_poor = DataFrame(id = Int[], A = Int[], Z = Float64[], M = Float64[], Y = Float64[])
+        for k in 1:30
+            N = 6
+            A = k <= 15 ? 0 : 1
+            Z = 0.8A .+ 0.15randn(rng_poor) .+ 0.55randn(rng_poor, N)
+            M = 1.6A .+ 0.4Z .+ 0.15randn(rng_poor) .+ 0.55randn(rng_poor, N)
+            peer_M = (sum(M) .- M) ./ (N - 1)
+            Y = 0.5A .+ 0.2Z .+ 0.6M .+ 0.2peer_M .+ 0.3randn(rng_poor, N)
+            append!(df_poor, DataFrame(id = fill(k, N), A = fill(A, N), Z = Z, M = M, Y = Y))
+        end
+        res_poor = run_cluster_mediation(spec, df_poor; folds = 3, rng = MersenneTwister(41004))
+        @test res_poor.diagnostics.max_abs_log_ratio > 10.0
+        @test res_poor.diagnostics.inference_status === :inadequate_overlap
+        @test res_poor.diagnostics.restriction_diagnostics.inference_status === :inadequate_overlap
+        @test all(isnan, values(res_poor.se))
+        @test all(isnan, res_poor.covariance)
+        @test all(isnan, res_poor.influence)
+        @test all(isnan, res_poor.table.se)
+        @test all(isnan, res_poor.table.lower)
+        @test all(isnan, res_poor.table.upper)
+        @test all(==(Symbol(:inadequate_overlap)), res_poor.table.inference_status)
+
+        u_poor = CausalDynamics.joint_uncertainty(res_poor)
+        @test u_poor.status === :unavailable
+        @test CausalDynamics.joint_covariance(u_poor) === nothing
+        u_poor_inf = CausalDynamics.joint_uncertainty(res_poor; retain = :influence)
+        @test u_poor_inf.status === :unavailable
+        @test CausalDynamics.joint_covariance(u_poor_inf) === nothing
+
+        # Capped fit preserves :truncated_weights and withholds joint_uncertainty covariance
+        res_cap = run_cluster_mediation(spec, df_well; folds = 3, ratio_cap = 2.0,
+            rng = MersenneTwister(41002))
+        u_cap = CausalDynamics.joint_uncertainty(res_cap)
+        @test u_cap.status === :truncated_weights
+        @test CausalDynamics.joint_covariance(u_cap) === nothing
+
+        # Non-finite / explosive estimates on ClusterMediationResult return :unavailable cleanly
+        names_cm = (:ide, :iie, :iime, :isme, :stochastic_total, :te)
+        nan_est = NamedTuple{names_cm}(ntuple(_ -> NaN, 6))
+        nan_se = NamedTuple{names_cm}(ntuple(_ -> NaN, 6))
+        bad_fit = ClusterMediationResult(
+            spec, nan_est, nan_se, fill(NaN, 6, 6), fill(NaN, 4, 6),
+            DataFrame(), collect(1:4), [1, 1, 2, 2],
+            (; inference_status = :inadequate_overlap),
+        )
+        u_bad = CausalDynamics.joint_uncertainty(bad_fit)
+        @test u_bad.status === :unavailable
+        @test CausalDynamics.joint_covariance(u_bad) === nothing
+        @test all(isnan, u_bad.estimate)
+
+        # Invalid arguments fail explicitly
+        @test_throws ArgumentError run_cluster_mediation(spec, df_well; max_log_ratio_gate = -1.0)
+        @test_throws ArgumentError run_cluster_mediation(spec, df_well; max_log_ratio_gate = NaN)
+        @test_throws ArgumentError CausalDynamics.joint_uncertainty(res_well; retain = :invalid)
     end
 end

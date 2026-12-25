@@ -114,6 +114,7 @@ restrictions, and inference assumptions.
 
 ```@docs
 ClusterMediationSpec
+ClusterMediationResult
 run_cluster_mediation
 BayesianClusterMediationFit
 cluster_mediation_design_dimensions

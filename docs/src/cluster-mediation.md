@@ -192,6 +192,18 @@ A finite `ratio_cap≥1` caps ratios to ``[1/cap,cap]`` for point fits and sets
 and limits for the whole result. Uncapped overflow or underflow throws rather
 than silently changing weights.
 
+`run_cluster_mediation` returns a [`ClusterMediationResult`](@ref). On uncapped
+fits (`ratio_cap === nothing`), `max_log_ratio_gate` (default `15.0`; set `Inf`
+to disable the log-ratio check) downgrades `inference_status` to
+`:inadequate_overlap` and withholds `se`, `covariance`, `influence`, and Wald
+intervals (`NaN`) when `max_abs_log_ratio > max_log_ratio_gate`, any
+estimate/SE/covariance entry is non-finite, or an estimate exceeds
+`1e6 * max(1.0, std(y))`. Passing a `ClusterMediationResult` to
+`CausalDynamics.joint_uncertainty` wraps the joint cluster-level uncertainty
+(`retain = :covariance` or `:influence`) while withholding covariance/influence
+and propagating `:truncated_weights` or `:unavailable` whenever
+`inference_status !== :asymptotic` or required entries are non-finite.
+
 Inspect `diagnostics.min_log_ratio`, `max_log_ratio` and `capped_fraction`.
 The extrema describe active density ratios before capping. Off-arm residual
 ratios are not evaluated. These diagnostics describe numerical overlap; they

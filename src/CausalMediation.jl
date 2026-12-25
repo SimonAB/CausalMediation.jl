@@ -65,7 +65,7 @@ export MediationEffect
 export InterventionalMediation, NaturalMediation, OrganicMediation
 export RecantingTwinMediation, ControlledDirect
 export MediationSpec, MediationResult
-export ClusterMediationSpec, run_cluster_mediation
+export ClusterMediationSpec, ClusterMediationResult, run_cluster_mediation
 export BayesianClusterMediationFit, cluster_mediation_design_dimensions
 export fit_bayesian_cluster_mediation, bayesian_mediation_effects
 export assumptions, assert_natural_admissible!, assert_moc_for_ri!

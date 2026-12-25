@@ -55,6 +55,26 @@ struct ClusterMediationSpec
     end
 end
 
+"""
+    ClusterMediationResult
+
+Result returned by [`run_cluster_mediation`](@ref), retaining the
+[`ClusterMediationSpec`](@ref), point `estimates`, asymptotic or withheld `se`,
+joint `covariance`, cluster-level `influence` curves, summary `table`,
+`cluster_ids`, `fold_ids`, and `diagnostics`.
+"""
+struct ClusterMediationResult
+    spec::ClusterMediationSpec
+    estimates::NamedTuple
+    se::NamedTuple
+    covariance::Matrix{Float64}
+    influence::Matrix{Float64}
+    table::DataFrame
+    cluster_ids::Vector
+    fold_ids::Vector{Int}
+    diagnostics::NamedTuple
+end
+
 """Coefficients and member/cluster covariance components for one treatment arm."""
 struct _GaussianClusterArm
     β_z::Vector{Float64}
@@ -372,7 +392,7 @@ end
 
 """
     run_cluster_mediation(spec, data; folds=5, ratio_cap=nothing, stabilise=false,
-                          rng=Random.default_rng())
+                          max_log_ratio_gate=10.0, rng=Random.default_rng())
 
 Canonical cross-fitted one-step reference estimator of Ham, Cheng & Li (2026),
 Theorem 2. Linear Gaussian marginal Z/M models use member baselines, cluster
@@ -381,24 +401,30 @@ dependence. Arm-specific quadratic outcome regressions use these baselines and
 own/leave-one-out peer Z/M means. Gaussian integration is exact for this model.
 Singleton peer means are zero. All members stay in their cluster's fold.
 
-Return `estimates`, `se`, `covariance`, `influence`, `table`, `cluster_ids`,
-`fold_ids`, and `diagnostics`. Component order is `ide, iie, iime, isme,
-stochastic_total, te`; joint influence curves retain covariance of contrasts.
-Diagnostics include extrema of active log density ratios before capping and
-the fraction of evaluated ratios capped by the selected route. `stabilise=true`
-applies Appendix I.2's weighted intercept fluctuation separately per fold,
-target and weighting. `fold_fluctuations` and `fold_residual_sums` record its
-coefficients and residual equations in order θ₀₀, θ₁₀, θ₁₁, τ.
-`te` is a separate inverse-randomisation-weighted ordinary treatment effect.
-`stochastic_total=ide+iie` need not equal `te`.
+Return a [`ClusterMediationResult`](@ref) with `estimates`, `se`, `covariance`,
+`influence`, `table`, `cluster_ids`, `fold_ids`, and `diagnostics`. Component
+order is `ide, iie, iime, isme, stochastic_total, te`; joint influence curves
+retain covariance of contrasts. Diagnostics include extrema of active log density
+ratios before capping and the fraction of evaluated ratios capped by the
+selected route. `stabilise=true` applies Appendix I.2's weighted intercept
+fluctuation separately per fold, target and weighting. `fold_fluctuations` and
+`fold_residual_sums` record its coefficients and residual equations in order
+θ₀₀, θ₁₀, θ₁₁, τ. `te` is a separate inverse-randomisation-weighted ordinary
+treatment effect. `stochastic_total=ide+iie` need not equal `te`.
 
 Uncapped intervals are asymptotic, require correct nuisance limits, suitable
 rates, overlap and finite score moments, and are not a finite-sample coverage
-guarantee. `ratio_cap≥1` opts into capped point fits and withholds *all* returned
-uncertainty (`:truncated_weights`). The default does not truncate ratios.
-This experimental parametric reference does not implement the paper's flexible
-or classification-based estimators, missingness, longitudinal
-mediation, or automatic identification. See the cluster mediation manual.
+guarantee. When `ratio_cap === nothing`, `max_log_ratio_gate` (default `15.0`,
+set `Inf` to disable the log-ratio threshold) downgrades `inference_status` from
+`:asymptotic` to `:inadequate_overlap` and withholds `se`, `covariance`,
+`influence`, and Wald intervals (`NaN`) if `max_abs_log_ratio >
+max_log_ratio_gate`, any estimate/SE/covariance entry is non-finite, or
+`abs(est) > 1e6 * max(1.0, std(y))`. `ratio_cap≥1` opts into capped point fits
+and withholds *all* returned uncertainty (`:truncated_weights`). The default does
+not truncate ratios. This experimental parametric reference does not implement
+the paper's flexible or classification-based estimators, missingness,
+longitudinal mediation, or automatic identification. See the cluster mediation
+manual.
 
 # References
 
@@ -412,10 +438,13 @@ See the manual for restrictions of this Gaussian reference implementation.
 function run_cluster_mediation(spec::ClusterMediationSpec, data::AbstractDataFrame;
     folds::Int = 5, ratio_cap::Union{Nothing, Real} = nothing,
     stabilise::Bool = false,
+    max_log_ratio_gate::Real = 15.0,
     rng::AbstractRNG = Random.default_rng())
     folds >= 2 || throw(ArgumentError("at least two cluster folds are required"))
     ratio_cap === nothing || (isfinite(ratio_cap) && ratio_cap >= 1) ||
         throw(ArgumentError("ratio_cap must be nothing or a finite number ≥ 1"))
+    !(max_log_ratio_gate isa Bool) && !isnan(max_log_ratio_gate) && max_log_ratio_gate >= 0 ||
+        throw(ArgumentError("max_log_ratio_gate must be a non-negative real number or Inf"))
     hasproperty(data, spec.treatment) && hasproperty(data, spec.cluster) ||
         throw(ArgumentError("treatment and cluster columns are required"))
     for block in groupby(data, spec.cluster)
@@ -467,20 +496,46 @@ function run_cluster_mediation(spec::ClusterMediationSpec, data::AbstractDataFra
     L = [-1.0 1 0 0 0; 0 -1 1 0 0; 0 -1 0 1 0; 0 0 1 -1 0;
         -1 0 1 0 0; 0 0 0 0 1]
     names = (:ide, :iie, :iime, :isme, :stochastic_total, :te)
-    estimates = NamedTuple{names}(Tuple(L * θ̂))
+    est_vec = L * θ̂
+    estimates = NamedTuple{names}(Tuple(est_vec))
     influence = D̂ * L'
     covariance = cov(influence) / K
-    status = ratio_cap === nothing ? :asymptotic : :truncated_weights
-    if ratio_cap !== nothing
+    se_vec = sqrt.(max.(diag(covariance), 0))
+    max_abs_log_ratio = max(abs(min_log_ratio), abs(max_log_ratio))
+    y_all = reduce(vcat, getproperty.(records, :Y))
+    y_sd = length(y_all) > 1 ? std(y_all) : 0.0
+    est_scale_limit = 1e6 * max(1.0, isfinite(y_sd) ? y_sd : 1.0)
+    gate_reasons = Symbol[]
+    if ratio_cap === nothing
+        if isnan(max_abs_log_ratio) ||
+           (isfinite(max_log_ratio_gate) && max_abs_log_ratio > Float64(max_log_ratio_gate))
+            push!(gate_reasons, :max_log_ratio_exceeded)
+        end
+        if any(!isfinite, est_vec) || any(!isfinite, se_vec) || any(!isfinite, covariance)
+            push!(gate_reasons, :nonfinite_estimate_or_se)
+        end
+        if any(x -> isfinite(x) && abs(x) > est_scale_limit, est_vec)
+            push!(gate_reasons, :explosive_estimate)
+        end
+    end
+    status = if ratio_cap !== nothing
+        :truncated_weights
+    elseif !isempty(gate_reasons)
+        :inadequate_overlap
+    else
+        :asymptotic
+    end
+    if status !== :asymptotic
         covariance .= NaN
         influence .= NaN
+        se_vec .= NaN
     end
-    se = NamedTuple{names}(Tuple(sqrt.(max.(diag(covariance), 0))))
+    se = NamedTuple{names}(Tuple(se_vec))
     critical = quantile(TDist(K - 1), 0.975)
     table = DataFrame(effect = collect(names), estimate = collect(values(estimates)),
         se = collect(values(se)), inference_status = fill(status, length(names)))
-    table.lower = table.estimate - critical * table.se
-    table.upper = table.estimate + critical * table.se
+    table.lower = status === :asymptotic ? (table.estimate - critical * table.se) : fill(NaN, length(names))
+    table.upper = status === :asymptotic ? (table.estimate + critical * table.se) : fill(NaN, length(names))
     unequal_cluster_sizes = any(O -> O.N != first(records).N, records)
     restriction = _cluster_restriction_diagnostics(
         min_log_ratio, max_log_ratio, unequal_cluster_sizes,
@@ -489,12 +544,103 @@ function run_cluster_mediation(spec::ClusterMediationSpec, data::AbstractDataFra
     diagnostics = merge((n_clusters = K, total_weight = sum(W), weighting = spec.weighting,
         integration = :exact_gaussian, nuisance_model = :gaussian_random_intercept_quadratic,
         inference_status = status, π = spec.π, folds = folds, ratio_cap = ratio_cap,
+        max_log_ratio_gate = Float64(max_log_ratio_gate),
+        overlap_gate_triggered = !isempty(gate_reasons),
+        overlap_gate_reasons = Tuple(gate_reasons),
         min_log_ratio = min_log_ratio, max_log_ratio = max_log_ratio,
         capped_fraction = n_capped / n_ratios,
         stabilise = stabilise, fold_fluctuations = fold_fluctuations,
         fold_residual_sums = fold_residual_sums,
         identification = :user_assumed, source = "Ham, Cheng & Li (2026), Theorem 2"),
         restriction)
-    return (; spec, estimates, se, covariance, influence, table,
-        cluster_ids = getproperty.(records, :id), fold_ids, diagnostics)
+    return ClusterMediationResult(spec, estimates, se, covariance, influence, table,
+        getproperty.(records, :id), fold_ids, diagnostics)
+end
+
+"""
+    CausalDynamics.joint_uncertainty(fit::ClusterMediationResult; context=..., retain=:covariance) -> CausalDynamics.JointUncertainty
+
+Wrap a [`ClusterMediationResult`](@ref) as a `CausalDynamics.JointUncertainty`
+object across `(:ide, :iie, :iime, :isme, :stochastic_total, :te)`.
+
+`retain` selects either `:covariance` (default, analytical cluster-level
+covariance with `source=:analytic`) or `:influence` (retaining aligned
+cluster-level influence rows with `ids=fit.cluster_ids` and
+`source=:influence`). Booleans `false` / `true` are also accepted as aliases.
+
+When `fit.diagnostics.inference_status !== :asymptotic` (for example
+`:inadequate_overlap` or `:truncated_weights`) or when required estimates or
+uncertainty components are non-finite, covariance and influence rows are
+withheld (`covariance=nothing`) with `status=:unavailable` (preserving
+`:truncated_weights` when explicitly capped).
+"""
+function CausalDynamics.joint_uncertainty(
+    fit::ClusterMediationResult;
+    context::NamedTuple = (
+        population = :observed_sample,
+        unit = :cluster,
+        conditioning = :baseline,
+        pairing = :cluster_mediation,
+    ),
+    retain::Union{Symbol, Bool} = :covariance,
+)
+    all(k -> haskey(context, k) && !ismissing(context[k]) && context[k] !== nothing,
+        (:population, :conditioning, :unit)) || throw(ArgumentError("incomplete context"))
+    retain_mode = if retain === :covariance || retain === false
+        :covariance
+    elseif retain === :influence || retain === true
+        :influence
+    else
+        throw(ArgumentError("retain must be :covariance, :influence, false, or true; got $(repr(retain))"))
+    end
+    labels = collect(Symbol, keys(fit.estimates))
+    est = Float64[fit.estimates[k] for k in labels]
+    inf_status = get(fit.diagnostics, :inference_status, :unavailable)
+    n_clusters = length(fit.cluster_ids)
+    diag_meta = (; inference_status = inf_status, n_clusters = n_clusters)
+
+    if inf_status === :asymptotic && all(isfinite, est)
+        if retain_mode === :influence &&
+           size(fit.influence) == (n_clusters, length(labels)) &&
+           n_clusters >= 2 &&
+           all(isfinite, fit.influence) &&
+           length(unique(fit.cluster_ids)) == n_clusters &&
+           all(id -> !ismissing(id) && !isnothing(id), fit.cluster_ids)
+            return CausalDynamics.joint_uncertainty(
+                labels, est;
+                kind = :sampling,
+                context = context,
+                rows = fit.influence,
+                ids = fit.cluster_ids,
+                source = :influence,
+                retain = true,
+                diagnostics = diag_meta,
+            )
+        elseif retain_mode === :covariance &&
+               size(fit.covariance) == (length(labels), length(labels)) &&
+               all(isfinite, fit.covariance)
+            return CausalDynamics.joint_uncertainty(
+                labels, est;
+                kind = :sampling,
+                context = context,
+                covariance = fit.covariance,
+                source = :analytic,
+                retain = false,
+                diagnostics = diag_meta,
+            )
+        end
+    end
+
+    out_status = inf_status === :truncated_weights ? :truncated_weights : :unavailable
+    if all(isfinite, est)
+        return CausalDynamics.joint_uncertainty(
+            labels, est;
+            kind = :sampling,
+            context = context,
+            diagnostics = diag_meta,
+            status = out_status,
+        )
+    end
+    meta = (; kind = :sampling, context, source = :analytic, iid = false, n = 0, diagnostics = diag_meta)
+    return CausalDynamics.JointUncertainty(labels, est, nothing, nothing, nothing, meta, out_status)
 end

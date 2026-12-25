@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+### Added
+
+- Export `ClusterMediationResult` returned by `run_cluster_mediation`.
+- Add `CausalDynamics.joint_uncertainty(::ClusterMediationResult)` bridge, propagating `:unavailable` and `:truncated_weights` statuses cleanly when asymptotic inference is withheld or non-finite.
+
+### Changed
+
+- Add an overlap / density-ratio gate (`max_log_ratio_gate = 15.0`) to uncapped `run_cluster_mediation` fits, downgrading `inference_status` to `:inadequate_overlap` and withholding SEs, joint covariance, influence curves, and Wald intervals (`NaN`) under extreme density ratios or non-finite/explosive estimates.
+
 ## [0.3.9] - 2026-12-22
 
 ### Added
