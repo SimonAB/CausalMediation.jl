@@ -167,7 +167,41 @@ This is score-level concordance, not validation of fitted nuisances or their
 complete study. The reference file's Git blob SHA was
 `f162da6239e03709ea42870c25e1f147aa9c7c3b`.
 
-## Example
+## Enrichment, foraging and body mass gain
+
+How much of the effect of enrichment on an animal's mass gain passes through
+its own foraging, and how much through the foraging of its companions?
+In this synthetic experiment, 160 independent enclosures each contain six
+animals. Each enclosure receives enrichment with probability one half. Early
+activity responds to enrichment and affects both subsequent foraging and
+mass gain. The outcome depends on the animal's own foraging and the mean
+foraging of its five companions. The coefficients are illustrative.
+
+Enrichment increases mean foraging by ``0.2 + 0.15(0.1) = 0.215``. The
+individual and peer contributions are ``0.6(0.215) = 0.129`` and
+``0.25(0.215) = 0.05375``. Drawing foraging from the control distribution
+leaves the path from enrichment through activity directly to gain intact.
+The interventional direct effect is therefore ``0.4 + 0.2(0.1) = 0.42``.
+The ordinary and stochastic total effects coincide in this additive model.
+
+```@example foraging
+using CausalMediation
+include(joinpath(dirname(pathof(CausalMediation)), "..", "examples", "foraging_mediation.jl"))
+trial = foraging_mediation_example()
+table = copy(trial.result.table)
+table.truth = [trial.truth[e] for e in table.effect]
+table[:, [:effect, :truth, :estimate, :lower, :upper]]
+```
+
+In 500 independent confirmation trials all fits returned intervals. The
+median absolute error for the direct effect was 0.043 and the median width
+of its 95% interval was 0.213. Coverage was 94.6% (Monte Carlo standard
+error 1.0 percentage point). The largest absolute error was 3.02. With
+only 24 enclosures the median error was already 1.00 in the initial study.
+The number of independent enclosures matters even when the model is additive
+and group sizes are equal. These results give no general sample size rule.
+
+## Stress test with unequal site sizes
 
 ```@example cluster-mediation
 using CausalMediation
@@ -208,6 +242,17 @@ Inspect `diagnostics.min_log_ratio`, `max_log_ratio` and `capped_fraction`.
 The extrema describe active density ratios before capping. Off-arm residual
 ratios are not evaluated. These diagnostics describe numerical overlap; they
 do not establish the causal positivity assumption.
+
+## Few-site trials
+
+In the CDCS replication archive, `paper/validation/07_mediation.jl` repeats the
+unequal-site interaction example with 8, 12 and 24 sites. Of 500 trials at each size,
+only 176, 334 and 473 respectively returned intervals. Even at 24 sites, the
+median absolute error of the interventional direct effect was 14.71 for a
+true effect of 0.56. Its median interval width was 72.54. With `stabilise=true` the median absolute error was still 4.03
+and 415 of 476 reported intervals covered the target. Conditional coverage
+alone obscures this instability. Do not use this experimental reference for
+routine inference in small trials.
 
 ## Initial calibration, 13 November 2026
 

@@ -405,3 +405,23 @@ end
         @test_throws ArgumentError CausalDynamics.joint_uncertainty(res_well; retain = :invalid)
     end
 end
+
+Base.include(@__MODULE__, joinpath(@__DIR__, "..", "examples", "foraging_mediation.jl"))
+
+@testset "enrichment, foraging and gain" begin
+    ex = foraging_mediation_example()
+    @test nrow(ex.data) == 160 * 6
+    @test all(g -> all(==(first(g.enrichment)), g.enrichment), groupby(ex.data, :enclosure))
+    @test ex.truth.ide ≈ 0.42
+    @test ex.truth.iime ≈ 0.129
+    @test ex.truth.isme ≈ 0.05375
+    @test ex.truth.iie ≈ 0.18275
+    @test ex.truth.stochastic_total ≈ ex.truth.te ≈ 0.60275
+    @test ex.result.diagnostics.inference_status === :asymptotic
+    for row in eachrow(ex.result.table)
+        @test isfinite(row.lower) && row.lower < row.estimate < row.upper && isfinite(row.upper)
+    end
+    e = ex.result.estimates
+    @test e[:iie] ≈ e[:iime] + e[:isme]
+    @test e[:stochastic_total] ≈ e[:ide] + e[:iie]
+end

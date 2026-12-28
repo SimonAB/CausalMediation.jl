@@ -5,7 +5,11 @@ All notable changes to CausalMediation.jl will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [Unreleased] — 0.4.1
+
+- Add a worked enclosure experiment with analytic individual and peer pathways. Retain the unequal-site design as a stress test for unstable inference.
+- Integrate mixed mediator interventions only for the focal member and reuse the design pseudoinverse for the two Gaussian regressions.
+- Correct the cluster mediation signature in the documentation to show the existing log-ratio threshold of 15.
 
 ## [0.4.0] - 2026-12-25
 

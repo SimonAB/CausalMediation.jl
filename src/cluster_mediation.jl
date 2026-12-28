@@ -139,11 +139,11 @@ function _cluster_summary_map(N, j)
 end
 
 """Integrate the arm-specific quadratic outcome mean over joint Z/M moments."""
-function _cluster_outcome_mean(h, O, μ_z, Σ_z, μ_m, Σ_m; Σ_zm = zeros(O.N, O.N))
+function _cluster_outcome_mean(h, O, μ_z, Σ_z, μ_m, Σ_m; Σ_zm = zeros(O.N, O.N), members = 1:O.N)
     μ = [μ_z; μ_m]
     Σ = [Σ_z Σ_zm; Σ_zm' Σ_m]
     C̄ = vec(mean(O.C; dims = 1))
-    return map(1:O.N) do j
+    return map(members) do j
         T = _cluster_summary_map(O.N, j)
         baseline = [Float64(O.N); O.C[j, :]; C̄]
         μ_x = [baseline; T * μ]
@@ -168,7 +168,8 @@ function _fit_cluster_arm(records)
     X = reduce(vcat, _cluster_process_basis.(records))
     Z = reduce(vcat, getproperty.(records, :Z))
     M = reduce(vcat, getproperty.(records, :M))
-    β_z, β_m = pinv(X) * Z, pinv(X) * M
+    X⁺ = pinv(X)
+    β_z, β_m = X⁺ * Z, X⁺ * M
     Σ_member, Σ_peer = zeros(2, 2), zeros(2, 2)
     n_members, n_pairs = 0, 0
     outcome_rows = Vector{Float64}[]
@@ -229,6 +230,8 @@ function _cluster_r(h, O, ϕ, κ₁, κ₀)
     N = O.N
     r₁, r₂, r₃, r₄ = (zeros(N) for _ in 1:4)
     zero_covariance = zeros(N, N)
+    # Each mixed intervention is specific to the focal member. Integrate
+    # only that member rather than computing all N responses N times.
     for j in 1:N
         μ_m = copy(mean(κ₀))
         Σ_m = copy(cov(κ₀))
@@ -236,16 +239,16 @@ function _cluster_r(h, O, ϕ, κ₁, κ₀)
         Σ_m[j, :] .= 0
         Σ_m[:, j] .= 0
         Σ_m[j, j] = cov(κ₁)[j, j]
-        r₁[j] = _cluster_outcome_mean(h, O, O.Z, zero_covariance, μ_m, Σ_m)[j]
-        r₄[j] = _cluster_outcome_mean(h, O, mean(ϕ), cov(ϕ), μ_m, Σ_m)[j]
+        r₁[j] = only(_cluster_outcome_mean(h, O, O.Z, zero_covariance, μ_m, Σ_m; members = j:j))
+        r₄[j] = only(_cluster_outcome_mean(h, O, mean(ϕ), cov(ϕ), μ_m, Σ_m; members = j:j))
         # r₂ retains the observed own mediator and integrates the control peers.
         μ₂, Σ₂ = copy(μ_m), copy(Σ_m)
         μ₂[j], Σ₂[j, j] = O.M[j], 0
-        r₂[j] = _cluster_outcome_mean(h, O, mean(ϕ), cov(ϕ), μ₂, Σ₂)[j]
+        r₂[j] = only(_cluster_outcome_mean(h, O, mean(ϕ), cov(ϕ), μ₂, Σ₂; members = j:j))
         # r₃ retains observed peers and integrates the treated own mediator.
         μ₃, Σ₃ = copy(O.M), zeros(N, N)
         μ₃[j], Σ₃[j, j] = μ_m[j], Σ_m[j, j]
-        r₃[j] = _cluster_outcome_mean(h, O, mean(ϕ), cov(ϕ), μ₃, Σ₃)[j]
+        r₃[j] = only(_cluster_outcome_mean(h, O, mean(ϕ), cov(ϕ), μ₃, Σ₃; members = j:j))
     end
     return (; r₁, r₂, r₃, r₄)
 end
@@ -392,7 +395,7 @@ end
 
 """
     run_cluster_mediation(spec, data; folds=5, ratio_cap=nothing, stabilise=false,
-                          max_log_ratio_gate=10.0, rng=Random.default_rng())
+                          max_log_ratio_gate=15.0, rng=Random.default_rng())
 
 Canonical cross-fitted one-step reference estimator of Ham, Cheng & Li (2026),
 Theorem 2. Linear Gaussian marginal Z/M models use member baselines, cluster
