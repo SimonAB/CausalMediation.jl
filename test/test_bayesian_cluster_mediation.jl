@@ -286,4 +286,105 @@ end
         @test_throws ArgumentError fit_bayesian_cluster_mediation(
             spec, df_nonbin; priors, outcome_degree = 1)
     end
+
+    @testset "cluster_mediation_priors, JointUncertainty, and factorised PSIS" begin
+        df = _sim_bayesian_cluster_data(24; seed = 601, cluster_sizes = 4:6, with_covariate = true)
+        spec = ClusterMediationSpec(:A, :Y; cluster = :id, mediator = :M,
+            confounder = :Z, covariates = [:W])
+        target = select(df, :id, :W)
+
+        priors = cluster_mediation_priors(spec; outcome_degree = 1, coef_sd = 2.0)
+        dims = cluster_mediation_design_dimensions(spec; outcome_degree = 1)
+        @test length(priors.confounder.mean) == dims.confounder
+        @test length(priors.mediator.mean) == dims.mediator
+        @test length(priors.outcome.mean) == dims.outcome
+        @test_throws ArgumentError cluster_mediation_priors(spec; coef_sd = 0.0)
+        @test_throws ArgumentError cluster_mediation_priors(spec; quad_sd = -1.0)
+        @test_throws ArgumentError cluster_mediation_priors(spec; size_scale = 0.0)
+        @test_throws ArgumentError cluster_mediation_priors(spec; residual_shape = 1.0)
+
+        # Structured quadratic shrinkage and size_scale scaling (deg = 2 with covariates)
+        pr_sc = cluster_mediation_priors(spec; outcome_degree = 2,
+            coef_sd = 2.0, quad_sd = 0.5, size_scale = 5.0)
+        @test pr_sc.confounder.covariance[3, 3] ≈ (2.0 / 5.0)^2
+        @test pr_sc.mediator.covariance[3, 3] ≈ (2.0 / 5.0)^2
+        # In outcome half-basis: idx 1=intercept, idx 2=N, idx 2+d_y_in = first quad term (N^2)
+        d_y_in = 1 + 2 * length(spec.covariates) + 4
+        @test pr_sc.outcome.covariance[1, 1] ≈ 4.0
+        @test pr_sc.outcome.covariance[2, 2] ≈ (2.0 / 5.0)^2
+        @test pr_sc.outcome.covariance[2 + d_y_in, 2 + d_y_in] ≈ (0.5 / 25.0)^2
+        @test pr_sc.outcome.covariance[end, end] ≈ 0.5^2
+
+        fit = fit_bayesian_cluster_mediation(spec, df; priors, outcome_degree = 1)
+        res_vi = bayesian_mediation_effects(fit, target; n_draws = 400, rng = StableRNG(11))
+        @test res_vi.joint.status === :available
+        @test res_vi.joint.labels == [:te, :stochastic_total, :ide, :iie, :iime, :isme]
+        prop = CausalDynamics.propagate_uncertainty(
+            x -> x[4] / x[2], res_vi.joint; labels = [:prop_mediated], method = :mc)
+        @test isfinite(prop.estimate[1]) && isfinite(prop.covariance[1, 1]) && prop.covariance[1, 1] > 0
+
+        # Factorised per-mechanism PSIS passes at n_draws = 2000 and preserves identities
+        res_psis = bayesian_mediation_effects(fit, target; n_draws = 2000,
+            rng = StableRNG(12), correction = :psis)
+        @test res_psis.metadata.intervals_available == true
+        @test res_psis.metadata.uncertainty === :psis_refined_moments
+        @test res_psis.metadata.psis_diagnostics.passed == true
+        @test res_psis.metadata.psis_diagnostics.khat < 0.7
+        @test res_psis.metadata.psis_diagnostics.ess >= 400.0
+        @test hasproperty(res_psis.metadata.psis_diagnostics, :mechanism_diagnostics)
+        @test res_psis.draws[3, :] .+ res_psis.draws[4, :] ≈ res_psis.draws[2, :] atol = 1e-12
+        @test res_psis.draws[5, :] .+ res_psis.draws[6, :] ≈ res_psis.draws[4, :] atol = 1e-12
+        @test res_psis.joint.status === :available
+
+        # Too few draws fails ESS gate and withholds uncertainty cleanly
+        res_fail = bayesian_mediation_effects(fit, target; n_draws = 50,
+            rng = StableRNG(13), correction = :psis)
+        @test res_fail.metadata.intervals_available == false
+        @test res_fail.metadata.correction_status === :rejected
+        @test res_fail.metadata.psis_diagnostics.passed == false
+        @test res_fail.metadata.psis_diagnostics.status === :rejected
+        @test :ess_below_minimum in res_fail.metadata.psis_diagnostics.failures
+        @test isnothing(res_fail.joint)
+        @test all(isnan, res_fail.estimates.mean)
+        @test all(isnan, res_fail.estimates.lower)
+        @test all(isnan, res_fail.covariance)
+        @test size(res_fail.draws) == (6, 0)
+
+        # Non-converged fit with correction = :psis preserves psis_diagnostics as missing/skipped
+        nonconv = fit_bayesian_cluster_mediation(spec, df; priors, outcome_degree = 1, maxiter = 1)
+        res_nc_psis = bayesian_mediation_effects(nonconv, target; n_draws = 200,
+            rng = StableRNG(14), correction = :psis)
+        @test res_nc_psis.metadata.intervals_available == false
+        @test res_nc_psis.metadata.correction_status === :skipped_nonconverged
+        @test hasproperty(res_nc_psis.metadata, :psis_diagnostics)
+        @test res_nc_psis.metadata.psis_diagnostics.passed == false
+        @test res_nc_psis.metadata.psis_diagnostics.status === :skipped_nonconverged
+        @test ismissing(res_nc_psis.metadata.psis_diagnostics.khat)
+        @test ismissing(res_nc_psis.metadata.psis_diagnostics.ess)
+        @test res_nc_psis.joint.status === :unavailable
+        prop_nc = CausalDynamics.propagate_uncertainty(
+            x -> x[5] - x[6], res_nc_psis.joint; labels = [:diff], method = :mc)
+        @test prop_nc.status === :unavailable
+        @test isnothing(prop_nc.covariance)
+
+        # Single-arm dataset throws informative ArgumentError
+        df_single = copy(df)
+        df_single.A .= 0
+        @test_throws ArgumentError fit_bayesian_cluster_mediation(
+            spec, df_single; priors, outcome_degree = 1)
+
+        # Non-finite log ratios and excessive Pareto khat gates via _psis_smooth_from_log_ratios
+        backend = CausalMediation._resolve_psis_backend(:builtin)
+        nf = CausalMediation._psis_smooth_from_log_ratios([0.0, NaN, 1.0], backend)
+        @test nf.passed == false && :nonfinite_log_ratios in nf.failures
+        @test ismissing(nf.khat) && ismissing(nf.ess)
+        # Heavy-tailed log ratios trigger khat_exceeded
+        heavy = vcat(zeros(1990), collect(range(20.0, 200.0; length = 10)))
+        hk = CausalMediation._psis_smooth_from_log_ratios(heavy, backend)
+        @test hk.passed == false && :khat_exceeded in hk.failures
+
+        # Invalid psis_backend rejected cleanly
+        @test_throws ArgumentError bayesian_mediation_effects(fit, target;
+            correction = :psis, psis_backend = :psis_jl)
+    end
 end

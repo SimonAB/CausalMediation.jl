@@ -363,51 +363,100 @@ mechanisms:
   where ``\phi_d`` is the linear (`outcome_degree=1`) or quadratic
   (`outcome_degree=2`, default) polynomial in ``[N, C_j, \bar{C}, Z_j, \bar{Z}_{-j}, M_j, \bar{M}_{-j}]``.
 
-Each mechanism is fitted via `CausalTargeted`'s structured variational engine
+By default each mechanism is fitted via `CausalTargeted`'s structured variational engine
 ``q(\beta, b)\,q(\sigma_\varepsilon^{-2})\,q(\sigma_b^{-2})`` (Nolan, Menictas
 & Wand 2020) with exact Schur-complement block algebra and exact affine design
-reparameterisation. Query `cluster_mediation_design_dimensions(spec; outcome_degree)`
-to construct explicit `ClusterGaussianPrior` entries for `:confounder`,
-`:mediator`, and `:outcome`; no outcome-derived prior scaling is performed.
+reparameterisation. Use `cluster_mediation_priors(spec; outcome_degree, coef_sd, quad_sd,
+size_scale, residual_shape, residual_scale, cluster_shape, cluster_scale)` (or
+query `cluster_mediation_design_dimensions(spec; outcome_degree)` directly) to
+build explicit `ClusterGaussianPrior` entries for `:confounder`, `:mediator`,
+and `:outcome`; the prior uses no outcome-derived scaling.
+For each mechanism, `coef_sd` multiplies the residual standard deviation for
+linear terms, `quad_sd` (default `0.25 * coef_sd`) sets the multiplier for
+quadratic and interaction terms (`outcome_degree = 2`), and `size_scale`
+(default `5.0`) divides cluster-size ``N`` columns by `size_scale` (and ``N^2``
+by `size_scale^2`). Pass `quad_sd = coef_sd` and `size_scale = 1.0` to obtain
+isotropic conditional covariance ``\sigma_\varepsilon^2 \, \text{coef_sd}^2 I``.
+Inspect prior predictions on the original outcome scale, especially for terms
+involving squared cluster size.
 
 For each shared draw from the three fitted mechanism posteriors,
 `bayesian_mediation_effects` integrates analytically over the outcome random
 intercept and over ``(Z_k, M_k)`` using exact ``O(1)`` exchangeable-covariance
 algebra (without allocating ``N_k \times N_k`` cluster matrices), returning
-joint posterior means, SDs, credible intervals, MCSEs, and joint covariance
+`estimates`, `covariance`, `draws`, a `CausalDynamics.JointUncertainty` object
+(`joint`, directly composable with `propagate_uncertainty`), and `metadata`
 under `:cluster` or `:individual` weighting. If any mechanism fit has
 `status !== :converged`, intervals and joint covariance are withheld (`NaN` /
 `intervals_available = false`).
 
-Loading `PSIS` (`using PSIS`, activating `CausalTargetedPSISExt`) enables
-`correction = :psis`, which applies Pareto-smoothed importance sampling
-(Vehtari et al. 2024) across the joint global parameter draws. Operational gates
-(`khat < 0.7`, `ess >= 400`, and `mcse / sd <= 0.05` across non-degenerate
-effects) withhold intervals and covariance (`NaN` / `intervals_available = false`)
-on failure without silently falling back to raw variational intervals.
+### Optional posterior sampling
+
+For a trial with few clusters, the variational approximation can understate
+uncertainty about variance components. To examine the posterior under the
+same Gaussian model, load the optional extension and fit all three mechanisms
+with the [No-U-Turn Sampler](https://jmlr.org/papers/v15/hoffman14a.html).
+This is an experimental implementation. It integrates out the Gaussian
+coefficients and random intercepts, samples the two variances in each
+mechanism, then draws coefficients from their conditional posterior. The
+original design and prior determine the likelihood. The VI standardisation
+option has no effect on this route.
 
 ```julia
-using CausalMediation, CausalTargeted, LinearAlgebra, PSIS
+using CausalMediation, Turing, MCMCDiagnosticTools, Random
 
-dims = cluster_mediation_design_dimensions(spec; outcome_degree = 2)
-mkprior(p) = ClusterGaussianPrior(
-    mean = zeros(p),
-    covariance = 4.0 * Matrix{Float64}(I, p, p),
-    residual_shape = 3.0,
-    residual_scale = 2.0,
-    cluster_shape = 3.0,
-    cluster_scale = 1.0,
-)
-priors = (
-    confounder = mkprior(dims.confounder),
-    mediator = mkprior(dims.mediator),
-    outcome = mkprior(dims.outcome),
-)
+priors = cluster_mediation_priors(spec; outcome_degree = 1)
+fit = fit_bayesian_cluster_mediation(spec, train_df; priors, outcome_degree = 1,
+    engine = :turing, rng = Xoshiro(712), n_chains = 4,
+    n_samples = 1000, n_warmup = 1000, target_accept = 0.9)
+res = bayesian_mediation_effects(fit, target_df)
+res.metadata.diagnostics.parameters
+```
 
+All retained samples contribute to the effects. The sampler checks the
+coefficients, variances and all six effects using [rank-normalised split
+R-hat and effective sample sizes](https://doi.org/10.1214/20-BA1221).
+Reporting requires R-hat below 1.01, bulk and tail ESS of at least 400 and
+no retained divergences. Inspect `res.metadata.intervals_available` before
+propagation. Failed runs retain raw draws for diagnosis, with missing joint
+uncertainty represented by `nothing`. Successful runs preserve chain and
+iteration identifiers. Check the mixing of any additional derived contrast.
+Convergence cannot establish identification, adequate prior specification
+or repeated-sampling coverage.
+
+### Optional importance sampling for variational fits
+
+Passing `correction = :psis` applies Pareto-smoothed importance sampling
+(Vehtari et al. 2024) independently to each factorised mechanism
+``(Z, M, Y)`` using `CausalTargeted`'s built-in PSIS smoother (or `PSIS.jl`
+via `psis_backend = :psisjl`), followed by low-variance systematic resampling
+per mechanism. Operational gates (`khat < 0.7`, `ess >= 400`) withhold
+intervals and covariance (`NaN` / `intervals_available = false`) on failure
+without silently falling back to raw variational intervals.
+
+```julia
+using CausalMediation, CausalDynamics
+
+priors = cluster_mediation_priors(spec; outcome_degree = 2, coef_sd = 2.0)
 fit = fit_bayesian_cluster_mediation(spec, train_df; priors, outcome_degree = 2)
 res = bayesian_mediation_effects(fit, target_df; correction = :psis)
 res.estimates
+
+if res.metadata.intervals_available && !isnothing(res.joint) && res.joint.status === :available
+    own = only(findall(==(:iime), res.joint.labels))
+    peer = only(findall(==(:isme), res.joint.labels))
+    contrast = propagate_uncertainty(x -> x[own] - x[peer], res.joint;
+        labels = [:individual_minus_spillover], method = :mc)
+end
 ```
+
+This contrast compares individual and spillover pathways in outcome units.
+The two indirect components sum to the interventional indirect effect.
+Adding the interventional direct effect gives the stochastic total, which may
+differ from the natural total in the presence of interactions. A ratio to
+the stochastic total can be unstable if it approaches zero. The PSIS MCSE
+uses a marginal ESS heuristic and does not independently assess the precision
+of a nonlinear contrast.
 
 References: Ham, Cheng & Li (2026, [arXiv:2611.11903](https://arxiv.org/abs/2611.11903));
 Nolan, Menictas & Wand (2020, *Streamlined computing for variational inference

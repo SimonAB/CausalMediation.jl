@@ -118,6 +118,7 @@ ClusterMediationResult
 run_cluster_mediation
 BayesianClusterMediationFit
 cluster_mediation_design_dimensions
+cluster_mediation_priors
 fit_bayesian_cluster_mediation
 bayesian_mediation_effects
 ```

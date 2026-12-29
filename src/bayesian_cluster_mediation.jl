@@ -19,6 +19,72 @@ function cluster_mediation_design_dimensions(spec::ClusterMediationSpec; outcome
     return (; confounder = p_z, mediator = p_m, outcome = 2 * q_y)
 end
 
+"""
+    cluster_mediation_priors(spec::ClusterMediationSpec; outcome_degree=2,
+        coef_sd=2.0, quad_sd=0.25*coef_sd, size_scale=5.0,
+        residual_shape=2.0, residual_scale=0.5,
+        cluster_shape=2.0, cluster_scale=0.2)
+
+Construct explicit, dimension-matched `ClusterGaussianPrior` specifications for
+`:confounder`, `:mediator`, and `:outcome` mechanisms in
+[`fit_bayesian_cluster_mediation`](@ref), using inverse-gamma variance priors.
+Conditional on the residual variance, `β | σ²ε ~ N(0, σ²ε V₀)`, where `V₀` is
+diagonal with entries determined by `coef_sd` (linear main effects and
+intercepts), `quad_sd` (quadratic and pairwise interaction terms when
+`outcome_degree == 2`), and `size_scale` (dividing cluster-size `N` columns by
+`size_scale` and `N²` columns by `size_scale²`). Pass `quad_sd = coef_sd` and
+`size_scale = 1.0` to recover isotropic `V₀ = coef_sd² I`.
+"""
+function cluster_mediation_priors(spec::ClusterMediationSpec;
+        outcome_degree::Integer = 2, coef_sd::Real = 2.0,
+        quad_sd::Real = 0.25 * coef_sd, size_scale::Real = 5.0,
+        residual_shape::Real = 2.0, residual_scale::Real = 0.5,
+        cluster_shape::Real = 2.0, cluster_scale::Real = 0.2)
+    isfinite(coef_sd) && coef_sd > 0 || throw(ArgumentError("coef_sd must be positive and finite"))
+    isfinite(quad_sd) && quad_sd > 0 || throw(ArgumentError("quad_sd must be positive and finite"))
+    isfinite(size_scale) && size_scale > 0 || throw(ArgumentError("size_scale must be positive and finite"))
+    isfinite(residual_shape) && residual_shape > 1 || throw(ArgumentError("residual_shape must exceed 1"))
+    isfinite(residual_scale) && residual_scale > 0 || throw(ArgumentError("residual_scale must be positive and finite"))
+    isfinite(cluster_shape) && cluster_shape > 1 || throw(ArgumentError("cluster_shape must exceed 1"))
+    isfinite(cluster_scale) && cluster_scale > 0 || throw(ArgumentError("cluster_scale must be positive and finite"))
+    dims = cluster_mediation_design_dimensions(spec; outcome_degree)
+    c_sd = Float64(coef_sd)
+    q_sd = Float64(quad_sd)
+    s_sc = Float64(size_scale)
+
+    sd_z = fill(c_sd, dims.confounder)
+    sd_z[3] = c_sd / s_sc # N column in [1, A, N, C_j, C̄]
+    sd_m = fill(c_sd, dims.mediator)
+    sd_m[3] = c_sd / s_sc # N column in [1, A, N, C_j, C̄, Z_j, Z̄_{-j}]
+
+    d_y_in = 1 + 2 * length(spec.covariates) + 4
+    x_scales = ones(Float64, d_y_in)
+    x_scales[1] = s_sc # N column in [N, C_j, C̄, Z_j, Z̄_{-j}, M_j, M̄_{-j}]
+    sd_half = Float64[c_sd]
+    for j in 1:d_y_in
+        push!(sd_half, c_sd / x_scales[j])
+    end
+    if outcome_degree == 2
+        for j in 1:d_y_in, k in j:d_y_in
+            push!(sd_half, q_sd / (x_scales[j] * x_scales[k]))
+        end
+    end
+    sd_y = vcat(sd_half, sd_half)
+    @assert length(sd_y) == dims.outcome
+
+    mk(sds) = CausalTargeted.ClusterGaussianPrior(;
+        mean = zeros(length(sds)),
+        covariance = Matrix{Float64}(Diagonal(sds .^ 2)),
+        residual_shape = Float64(residual_shape),
+        residual_scale = Float64(residual_scale),
+        cluster_shape = Float64(cluster_shape),
+        cluster_scale = Float64(cluster_scale),
+    )
+    return (; confounder = mk(sd_z),
+        mediator = mk(sd_m),
+        outcome = mk(sd_y))
+end
+
 function _peer_leave_one_out_mean(v::AbstractVector{Float64})
     N = length(v)
     N <= 1 && return zeros(Float64, N)
@@ -98,6 +164,10 @@ end
 Typed fit object returned by [`fit_bayesian_cluster_mediation`](@ref), retaining
 the three hierarchical Gaussian mechanism fits (`confounder`, `mediator`,
 `outcome`), `ClusterMediationSpec`, convergence status, and design metadata.
+With `engine=:turing`, each mechanism retains `beta_draws` (coefficients × draws),
+`σ2_eps` and `σ2_b` in chain order. The fit checks all coefficients and variances.
+The summary also checks the six effects. Each check requires rank-normalised
+split R̂ below 1.01, bulk and tail ESS of at least 400, and zero divergences.
 """
 struct BayesianClusterMediationFit
     spec::ClusterMediationSpec
@@ -112,11 +182,15 @@ end
 
 """
     fit_bayesian_cluster_mediation(spec::ClusterMediationSpec, data; priors,
-        outcome_degree=2, maxiter=1000, tol=1e-8, standardize=true)
+        engine=:vi, outcome_degree=2, maxiter=1000, tol=1e-8, standardize=true)
 
 Fit the factorised hierarchical Gaussian clustered mediation model
 `p(Z|A,C,N) p(M|A,Z,C,N) p(Y|A,Z,M,C,N)` using `CausalTargeted`'s structured
-variational engine (`q(β, b) q(σ_ε⁻²) q(σ_b⁻²)`).
+variational engine (`q(β, b) q(σ_ε⁻²) q(σ_b⁻²)`) by default. After
+`using Turing, MCMCDiagnosticTools`, set `engine=:turing` for collapsed NUTS
+with `rng=Random.default_rng()`, `n_samples=1000` retained draws per chain,
+`n_warmup=1000`, `n_chains=4` and `target_accept=0.9`. The variational
+controls `standardize`, `maxiter` and `tol` apply only to `engine=:vi`.
 
 `priors` must be a `NamedTuple` with explicit `ClusterGaussianPrior` entries
 for `:confounder`, `:mediator`, and `:outcome` whose dimensions match
@@ -125,7 +199,11 @@ for `:confounder`, `:mediator`, and `:outcome` whose dimensions match
 """
 function fit_bayesian_cluster_mediation(spec::ClusterMediationSpec, data;
         priors::NamedTuple, outcome_degree::Integer = 2,
-        maxiter::Integer = 1000, tol::Real = 1e-8, standardize::Bool = true)
+        maxiter::Integer = 1000, tol::Real = 1e-8, standardize::Bool = true,
+        engine::Symbol = :vi, rng::AbstractRNG = Random.default_rng(),
+        n_samples::Integer = 1000, n_warmup::Integer = 1000,
+        n_chains::Integer = 4, target_accept::Real = 0.9)
+    engine in (:vi, :turing) || throw(ArgumentError("engine must be :vi or :turing"))
     all(k -> hasproperty(priors, k), (:confounder, :mediator, :outcome)) ||
         throw(ArgumentError("priors must provide :confounder, :mediator, and :outcome ClusterGaussianPrior entries"))
     for k in (:confounder, :mediator, :outcome)
@@ -142,7 +220,16 @@ function fit_bayesian_cluster_mediation(spec::ClusterMediationSpec, data;
     for O in records
         O.A in (0, 1) || throw(ArgumentError("treatment column :$(spec.treatment) must be binary 0/1"))
     end
+    length(unique(O.A for O in records)) == 2 ||
+        throw(ArgumentError("cluster mediation requires both treatment arms (0 and 1)"))
     designs = _build_bayesian_cm_designs(records, Int(outcome_degree))
+
+    if engine === :turing
+        ext = Base.get_extension(@__MODULE__, :CausalMediationTuringExt)
+        isnothing(ext) && throw(ArgumentError("engine=:turing requires using Turing, MCMCDiagnosticTools"))
+        return ext.fit_nuts(spec, designs, priors, Int(outcome_degree), dims, rng;
+            n_samples, n_warmup, n_chains, target_accept)
+    end
 
     fit_z = _fit_hierarchical_mechanism(designs.Xz, designs.yz, designs.cluster_ids,
         priors.confounder; maxiter = Int(maxiter), tol = Float64(tol), standardize)
@@ -363,28 +450,121 @@ function _target_cluster_records(spec::ClusterMediationSpec, target)
     end
 end
 
+function _systematic_resample_indices(weights::AbstractVector{Float64}, n::Int, rng::AbstractRNG)
+    cdf = cumsum(weights)
+    cdf[end] = 1.0
+    u0 = rand(rng) / n
+    idx = Vector{Int}(undef, n)
+    j = 1
+    @inbounds for s in 1:n
+        u = u0 + (s - 1) / n
+        while j < length(cdf) && cdf[j] < u
+            j += 1
+        end
+        idx[s] = j
+    end
+    return idx
+end
+
+function _resolve_psis_backend(backend::Symbol)
+    if hasproperty(CausalTargeted.MediationSPI, :psis_backend)
+        return CausalTargeted.MediationSPI.psis_backend(backend)
+    end
+    return CausalTargeted._psis_backend(backend)
+end
+
+function _psis_mechanism_weights(mech, draws_m, backend; khat_max::Float64 = 0.7, ess_min::Float64 = 400.0)
+    lr = CausalTargeted.MediationSPI.cluster_log_importance_ratios(mech.stats_raw,
+        mech.prior, mech.block_state,
+        mech.residual_shape, mech.residual_scale,
+        mech.cluster_shape, mech.cluster_scale,
+        draws_m.beta_draws, draws_m.σ2_eps, draws_m.σ2_b)
+    return _psis_smooth_from_log_ratios(lr, backend; khat_max, ess_min)
+end
+
+function _psis_smooth_from_log_ratios(lr::AbstractVector{Float64}, backend;
+        khat_max::Float64 = 0.7, ess_min::Float64 = 400.0)
+    failures = Symbol[]
+    if !all(isfinite, lr)
+        push!(failures, :nonfinite_log_ratios)
+        return (; passed = false, failures, khat = missing, ess = missing, weights = Float64[])
+    end
+    sm = backend.smoother(lr)
+    w = sm.weights
+    khat = Float64(sm.khat)
+    ess = Float64(sm.ess)
+    if !(all(isfinite, w) && isfinite(khat) && isfinite(ess) && sum(w) > 0)
+        push!(failures, :nonfinite_psis_weights)
+        return (; passed = false, failures,
+            khat = isfinite(khat) ? khat : missing,
+            ess = isfinite(ess) ? ess : missing,
+            weights = Float64[])
+    end
+    w = w ./ sum(w)
+    khat >= khat_max && push!(failures, :khat_exceeded)
+    ess < ess_min && push!(failures, :ess_below_minimum)
+    return (; passed = isempty(failures), failures, khat, ess, weights = w)
+end
+
+function _bayesian_cm_joint(effect_names, estimate, draws::Matrix{Float64},
+        weighting::Symbol, correction::Symbol, available::Bool)
+    ctx = (population = :target_clusters, conditioning = :cluster_mediation, unit = weighting)
+    if !available
+        all(isfinite, estimate) || return nothing
+        return CausalDynamics.joint_uncertainty(effect_names, estimate;
+            kind = :posterior, context = ctx, status = :unavailable)
+    end
+    S = size(draws, 2)
+    return CausalDynamics.joint_uncertainty(effect_names, estimate;
+        kind = :posterior, context = ctx,
+        rows = Matrix(draws'), ids = collect(1:S),
+        source = :draws, retain = true,
+        iid = (correction === :none), status = :available)
+end
+
 """
     bayesian_mediation_effects(fit::BayesianClusterMediationFit, target;
         n_draws=2000, rng=Random.default_rng(), level=0.95,
-        weighting=fit.spec.weighting, correction=:none)
+        weighting=fit.spec.weighting, correction=:none, psis_backend=:builtin)
 
 Compute joint posterior summaries for `te`, `stochastic_total`, `ide`, `iie`,
 `iime`, and `isme` from a [`BayesianClusterMediationFit`](@ref), using shared
 posterior draws across all contrasts and exact Gaussian integration over both
-cluster random effects and `(Z, M)`.
+cluster random effects and `(Z, M)`. Returns `(; estimates, covariance, draws,
+joint, metadata)` where `joint` is a `CausalDynamics.JointUncertainty` object
+(or `nothing` when point estimates are withheld).
 
-If `fit.status !== :converged`, intervals and joint covariance are withheld
-(`NaN` / `intervals_available = false`).
+For `engine=:turing`, all retained draws are used, irrespective of `n_draws`.
+Raw draws remain available for diagnosis if any parameter or effect fails
+the convergence checks. Summary estimates and covariance are then NaN and
+`joint` is `nothing`. See `metadata.diagnostics.parameters` for individual checks.
+
+When `correction === :psis`, PSIS smoothing and operational gates (`khat < 0.7`,
+`ess >= 400`) are evaluated independently on each factorised mechanism
+`(Z, M, Y)`, followed by systematic resampling per mechanism. Use
+`psis_backend = :builtin` (default) or `psis_backend = :psisjl` (after `using PSIS`).
+
+If `fit.status !== :converged` or any PSIS gate fails, intervals and joint
+covariance are withheld (`NaN` / `intervals_available = false`), and
+`metadata.correction_status` distinguishes `:skipped`, `:skipped_nonconverged`,
+`:rejected`, and `:accepted`.
 """
 function bayesian_mediation_effects(fit::BayesianClusterMediationFit, target;
         n_draws::Integer = 2000, rng::AbstractRNG = Random.default_rng(),
         level::Real = 0.95, weighting::Symbol = fit.spec.weighting,
-        correction::Symbol = :none)
+        correction::Symbol = :none, psis_backend::Symbol = :builtin)
     correction in (:none, :psis) || throw(ArgumentError(
         "correction must be :none or :psis"))
     weighting in (:cluster, :individual) || throw(ArgumentError("weighting must be :cluster or :individual"))
     n_draws >= 2 || throw(ArgumentError("n_draws must be at least 2"))
     isfinite(level) && 0 < level < 1 || throw(ArgumentError("level must lie strictly between zero and one"))
+    if get(fit.metadata, :engine, :vi) === :turing
+        correction === :none || throw(ArgumentError("PSIS correction requires a variational fit"))
+        ext = Base.get_extension(@__MODULE__, :CausalMediationTuringExt)
+        isnothing(ext) && throw(ArgumentError("load Turing and MCMCDiagnosticTools to summarise NUTS draws"))
+        return ext.nuts_effects(fit, target, weighting, Float64(level))
+    end
+    backend = correction === :psis ? _resolve_psis_backend(psis_backend) : nothing
 
     target_clusters = _target_cluster_records(fit.spec, target)
     effect_names = [:te, :stochastic_total, :ide, :iie, :iime, :isme]
@@ -405,15 +585,96 @@ function bayesian_mediation_effects(fit::BayesianClusterMediationFit, target;
         nan_vec = fill(NaN, m)
         estimates = DataFrame(effect = effect_names, mean = est, sd = nan_vec,
             lower = nan_vec, upper = nan_vec, mcse = nan_vec)
-        metadata = (; fit.metadata..., weighting, n_target_clusters = length(target_clusters),
+        joint = _bayesian_cm_joint(effect_names, est, fill(NaN, m, 0), weighting, correction, false)
+        base_meta = (; fit.metadata..., weighting, n_target_clusters = length(target_clusters),
             level = Float64(level), n_draws = S, correction,
+            correction_status = correction === :psis ? :skipped_nonconverged : :skipped,
             uncertainty = :unavailable, intervals = :unavailable, intervals_available = false)
-        return (; estimates, covariance = fill(NaN, m, m), draws = fill(NaN, m, 0), metadata)
+        metadata = if correction === :psis
+            psis_diagnostics = (; passed = false, status = :skipped_nonconverged,
+                failures = [:fit_not_converged], khat = missing, ess = missing,
+                max_mcse_to_sd = missing, mechanism_diagnostics = missing)
+            (; base_meta..., psis_diagnostics)
+        else
+            base_meta
+        end
+        return (; estimates, covariance = fill(NaN, m, m), draws = fill(NaN, m, 0), joint, metadata)
     end
 
     dz = _sample_mechanism_global(fit.confounder, S, rng)
     dm = _sample_mechanism_global(fit.mediator, S, rng)
     dy = _sample_mechanism_global(fit.outcome, S, rng)
+
+    if correction === :psis
+        pz = _psis_mechanism_weights(fit.confounder, dz, backend)
+        pm = _psis_mechanism_weights(fit.mediator, dm, backend)
+        py = _psis_mechanism_weights(fit.outcome, dy, backend)
+        mech_diags = (;
+            confounder = (; passed = pz.passed, failures = pz.failures, khat = pz.khat, ess = pz.ess),
+            mediator = (; passed = pm.passed, failures = pm.failures, khat = pm.khat, ess = pm.ess),
+            outcome = (; passed = py.passed, failures = py.failures, khat = py.khat, ess = py.ess),
+        )
+        failures = unique(vcat(pz.failures, pm.failures, py.failures))
+        khats = [x for x in (pz.khat, pm.khat, py.khat) if !ismissing(x)]
+        esses = [x for x in (pz.ess, pm.ess, py.ess) if !ismissing(x)]
+        khat = isempty(khats) ? missing : maximum(khats)
+        ess = isempty(esses) ? missing : minimum(esses)
+        if !isempty(failures)
+            nan_vec = fill(NaN, m)
+            estimates = DataFrame(effect = effect_names, mean = nan_vec, sd = nan_vec,
+                lower = nan_vec, upper = nan_vec, mcse = nan_vec)
+            psis_diagnostics = (; passed = false, status = :rejected, failures, khat, ess,
+                max_mcse_to_sd = missing, mechanism_diagnostics = mech_diags)
+            joint = _bayesian_cm_joint(effect_names, nan_vec, fill(NaN, m, 0), weighting, correction, false)
+            metadata = (; fit.metadata..., weighting, n_target_clusters = length(target_clusters),
+                level = Float64(level), n_draws = S, correction,
+                correction_status = :rejected,
+                uncertainty = :unavailable, intervals = :unavailable,
+                intervals_available = false, psis_diagnostics)
+            return (; estimates, covariance = fill(NaN, m, m), draws = fill(NaN, m, 0), joint, metadata)
+        end
+
+        iz = _systematic_resample_indices(pz.weights, S, rng)
+        im = _systematic_resample_indices(pm.weights, S, rng)
+        iy = _systematic_resample_indices(py.weights, S, rng)
+
+        draws = Matrix{Float64}(undef, m, S)
+        for s in 1:S
+            sz, sm_idx, sy = iz[s], im[s], iy[s]
+            ev = _evaluate_bayesian_cm_draw(target_clusters, fit.outcome_degree, weighting,
+                view(dz.beta_draws, :, sz), dz.σ2_eps[sz], dz.σ2_b[sz],
+                view(dm.beta_draws, :, sm_idx), dm.σ2_eps[sm_idx], dm.σ2_b[sm_idx],
+                view(dy.beta_draws, :, sy))
+            draws[1, s] = ev.te
+            draws[2, s] = ev.stochastic_total
+            draws[3, s] = ev.ide
+            draws[4, s] = ev.iie
+            draws[5, s] = ev.iime
+            draws[6, s] = ev.isme
+        end
+
+        α = (1.0 - Float64(level)) / 2.0
+        means = vec(mean(draws; dims = 2))
+        sds = [std(view(draws, j, :)) for j in 1:m]
+        # Heuristic marginal-ESS scaling (not an independent gate beyond ess >= 400)
+        mcses = sds ./ sqrt(ess)
+        max_ratio = maximum(j -> sds[j] > 1e-14 ? mcses[j] / sds[j] : 0.0, 1:m)
+
+        lowers = [quantile(view(draws, j, :), α) for j in 1:m]
+        uppers = [quantile(view(draws, j, :), 1.0 - α) for j in 1:m]
+        cov_mat = Matrix(Symmetric(cov(draws; dims = 2)))
+        estimates = DataFrame(effect = effect_names, mean = means, sd = sds,
+            lower = lowers, upper = uppers, mcse = mcses)
+        psis_diagnostics = (; passed = true, status = :accepted, failures, khat, ess,
+            max_mcse_to_sd = max_ratio, mechanism_diagnostics = mech_diags)
+        joint = _bayesian_cm_joint(effect_names, means, draws, weighting, correction, true)
+        metadata = (; fit.metadata..., weighting, n_target_clusters = length(target_clusters),
+            level = Float64(level), n_draws = S, correction,
+            correction_status = :accepted,
+            uncertainty = :psis_refined_moments, intervals = :pointwise,
+            intervals_available = true, psis_diagnostics)
+        return (; estimates, covariance = cov_mat, draws, joint, metadata)
+    end
 
     draws = Matrix{Float64}(undef, m, S)
     for s in 1:S
@@ -429,36 +690,6 @@ function bayesian_mediation_effects(fit::BayesianClusterMediationFit, target;
         draws[6, s] = ev.isme
     end
 
-    if correction === :psis
-        lr_z = CausalTargeted.MediationSPI.cluster_log_importance_ratios(fit.confounder.stats_raw,
-            fit.confounder.prior, fit.confounder.block_state,
-            fit.confounder.residual_shape, fit.confounder.residual_scale,
-            fit.confounder.cluster_shape, fit.confounder.cluster_scale,
-            dz.beta_draws, dz.σ2_eps, dz.σ2_b)
-        lr_m = CausalTargeted.MediationSPI.cluster_log_importance_ratios(fit.mediator.stats_raw,
-            fit.mediator.prior, fit.mediator.block_state,
-            fit.mediator.residual_shape, fit.mediator.residual_scale,
-            fit.mediator.cluster_shape, fit.mediator.cluster_scale,
-            dm.beta_draws, dm.σ2_eps, dm.σ2_b)
-        lr_y = CausalTargeted.MediationSPI.cluster_log_importance_ratios(fit.outcome.stats_raw,
-            fit.outcome.prior, fit.outcome.block_state,
-            fit.outcome.residual_shape, fit.outcome.residual_scale,
-            fit.outcome.cluster_shape, fit.outcome.cluster_scale,
-            dy.beta_draws, dy.σ2_eps, dy.σ2_b)
-        log_ratios = lr_z .+ lr_m .+ lr_y
-        psis_res = CausalTargeted.MediationSPI.psis_weighted_summary(draws, log_ratios; level = Float64(level))
-        psis_diagnostics = (; passed = psis_res.passed, failures = psis_res.failures,
-            khat = psis_res.khat, ess = psis_res.ess, max_mcse_to_sd = psis_res.max_mcse_to_sd)
-        estimates = DataFrame(effect = effect_names, mean = psis_res.mean, sd = psis_res.sd,
-            lower = psis_res.lower, upper = psis_res.upper, mcse = psis_res.mcse)
-        metadata = (; fit.metadata..., weighting, n_target_clusters = length(target_clusters),
-            level = Float64(level), n_draws = S, correction,
-            uncertainty = psis_res.passed ? :psis_refined_moments : :unavailable,
-            intervals = psis_res.passed ? :pointwise : :unavailable,
-            intervals_available = psis_res.passed, psis_diagnostics)
-        return (; estimates, covariance = psis_res.covariance, draws, metadata)
-    end
-
     α = (1.0 - Float64(level)) / 2.0
     means = vec(mean(draws; dims = 2))
     sds = [std(view(draws, j, :)) for j in 1:m]
@@ -469,8 +700,10 @@ function bayesian_mediation_effects(fit::BayesianClusterMediationFit, target;
 
     estimates = DataFrame(effect = effect_names, mean = means, sd = sds,
         lower = lowers, upper = uppers, mcse = mcses)
+    joint = _bayesian_cm_joint(effect_names, means, draws, weighting, correction, true)
     metadata = (; fit.metadata..., weighting, n_target_clusters = length(target_clusters),
         level = Float64(level), n_draws = S, correction,
+        correction_status = :skipped,
         uncertainty = :structured_variational, intervals = :pointwise, intervals_available = true)
-    return (; estimates, covariance = cov_mat, draws, metadata)
+    return (; estimates, covariance = cov_mat, draws, joint, metadata)
 end
