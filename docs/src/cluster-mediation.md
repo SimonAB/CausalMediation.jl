@@ -434,6 +434,12 @@ per mechanism. Operational gates (`khat < 0.7`, `ess >= 400`) withhold
 intervals and covariance (`NaN` / `intervals_available = false`) on failure
 without silently falling back to raw variational intervals.
 
+For reproducibility, retain `res.metadata.psis_diagnostics`. Both accepted and
+rejected corrections record the `requested_backend`, the actual `backend`, the
+provider package `version` (CausalTargeted for `:builtin`, PSIS for `:psisjl`)
+and the `tail_rule`. If the variational fit failed to converge, the request
+remains visible and the three execution fields are `missing`. No smoother ran.
+
 ```julia
 using CausalMediation, CausalDynamics
 

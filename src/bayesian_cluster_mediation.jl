@@ -544,6 +544,10 @@ When `correction === :psis`, PSIS smoothing and operational gates (`khat < 0.7`,
 `(Z, M, Y)`, followed by systematic resampling per mechanism. Use
 `psis_backend = :builtin` (default) or `psis_backend = :psisjl` (after `using PSIS`).
 
+For PSIS, `metadata.psis_diagnostics` records `requested_backend`, the executed
+`backend`, its package `version` and `tail_rule`. The last three are `missing`
+when the fit did not converge and smoothing was skipped.
+
 If `fit.status !== :converged` or any PSIS gate fails, intervals and joint
 covariance are withheld (`NaN` / `intervals_available = false`), and
 `metadata.correction_status` distinguishes `:skipped`, `:skipped_nonconverged`,
@@ -591,7 +595,9 @@ function bayesian_mediation_effects(fit::BayesianClusterMediationFit, target;
             correction_status = correction === :psis ? :skipped_nonconverged : :skipped,
             uncertainty = :unavailable, intervals = :unavailable, intervals_available = false)
         metadata = if correction === :psis
-            psis_diagnostics = (; passed = false, status = :skipped_nonconverged,
+            psis_diagnostics = (; requested_backend = psis_backend,
+                backend = missing, version = missing, tail_rule = missing,
+                passed = false, status = :skipped_nonconverged,
                 failures = [:fit_not_converged], khat = missing, ess = missing,
                 max_mcse_to_sd = missing, mechanism_diagnostics = missing)
             (; base_meta..., psis_diagnostics)
@@ -606,6 +612,8 @@ function bayesian_mediation_effects(fit::BayesianClusterMediationFit, target;
     dy = _sample_mechanism_global(fit.outcome, S, rng)
 
     if correction === :psis
+        provenance = (; requested_backend = psis_backend, backend = backend.backend,
+            version = backend.version, tail_rule = backend.tail_rule)
         pz = _psis_mechanism_weights(fit.confounder, dz, backend)
         pm = _psis_mechanism_weights(fit.mediator, dm, backend)
         py = _psis_mechanism_weights(fit.outcome, dy, backend)
@@ -623,7 +631,7 @@ function bayesian_mediation_effects(fit::BayesianClusterMediationFit, target;
             nan_vec = fill(NaN, m)
             estimates = DataFrame(effect = effect_names, mean = nan_vec, sd = nan_vec,
                 lower = nan_vec, upper = nan_vec, mcse = nan_vec)
-            psis_diagnostics = (; passed = false, status = :rejected, failures, khat, ess,
+            psis_diagnostics = (; provenance..., passed = false, status = :rejected, failures, khat, ess,
                 max_mcse_to_sd = missing, mechanism_diagnostics = mech_diags)
             joint = _bayesian_cm_joint(effect_names, nan_vec, fill(NaN, m, 0), weighting, correction, false)
             metadata = (; fit.metadata..., weighting, n_target_clusters = length(target_clusters),
@@ -665,7 +673,7 @@ function bayesian_mediation_effects(fit::BayesianClusterMediationFit, target;
         cov_mat = Matrix(Symmetric(cov(draws; dims = 2)))
         estimates = DataFrame(effect = effect_names, mean = means, sd = sds,
             lower = lowers, upper = uppers, mcse = mcses)
-        psis_diagnostics = (; passed = true, status = :accepted, failures, khat, ess,
+        psis_diagnostics = (; provenance..., passed = true, status = :accepted, failures, khat, ess,
             max_mcse_to_sd = max_ratio, mechanism_diagnostics = mech_diags)
         joint = _bayesian_cm_joint(effect_names, means, draws, weighting, correction, true)
         metadata = (; fit.metadata..., weighting, n_target_clusters = length(target_clusters),

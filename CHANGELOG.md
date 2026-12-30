@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] — 0.4.1
 
+- Record PSIS backend, provider version and tail rule for accepted and rejected cluster mediation corrections. Preserve the requested backend when non-convergence prevents smoothing.
+
 - Add a worked enclosure experiment with analytic individual and peer pathways. Retain the unequal-site design as a stress test for unstable inference.
 - Integrate mixed mediator interventions only for the focal member and reuse the design pseudoinverse for the two Gaussian regressions.
 - Correct the cluster mediation signature in the documentation to show the existing log-ratio threshold of 15.

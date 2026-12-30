@@ -1,3 +1,7 @@
+import CausalTargeted
+if get(ENV, "CAUSALMEDIATION_CORE_ONLY", "0") != "1"
+    import PSIS
+end
 using Test
 using CausalMediation
 using CausalTargeted: ClusterGaussianPrior
@@ -350,6 +354,23 @@ end
         @test all(isnan, res_fail.covariance)
         @test size(res_fail.draws) == (6, 0)
 
+        backends = [(:builtin, CausalTargeted, :min_fifth_three_sqrt)]
+        if get(ENV, "CAUSALMEDIATION_CORE_ONLY", "0") != "1"
+            push!(backends, (:psisjl, PSIS, :psisjl_default))
+        end
+        for (backend, provider, rule) in backends
+            for (n, seed, expected) in ((2000, 12, :accepted), (50, 13, :rejected))
+                result = bayesian_mediation_effects(fit, target; n_draws = n,
+                    rng = StableRNG(seed), correction = :psis, psis_backend = backend)
+                diag = result.metadata.psis_diagnostics
+                @test diag.status === expected
+                @test diag.requested_backend === diag.backend === backend
+                @test diag.version == Base.pkgversion(provider)
+                @test diag.tail_rule === rule
+                @test !hasproperty(diag, :smoother)
+            end
+        end
+
         # Non-converged fit with correction = :psis preserves psis_diagnostics as missing/skipped
         nonconv = fit_bayesian_cluster_mediation(spec, df; priors, outcome_degree = 1, maxiter = 1)
         res_nc_psis = bayesian_mediation_effects(nonconv, target; n_draws = 200,
@@ -359,6 +380,9 @@ end
         @test hasproperty(res_nc_psis.metadata, :psis_diagnostics)
         @test res_nc_psis.metadata.psis_diagnostics.passed == false
         @test res_nc_psis.metadata.psis_diagnostics.status === :skipped_nonconverged
+        skipped = res_nc_psis.metadata.psis_diagnostics
+        @test skipped.requested_backend === :builtin
+        @test all(ismissing, (skipped.backend, skipped.version, skipped.tail_rule))
         @test ismissing(res_nc_psis.metadata.psis_diagnostics.khat)
         @test ismissing(res_nc_psis.metadata.psis_diagnostics.ess)
         @test res_nc_psis.joint.status === :unavailable
