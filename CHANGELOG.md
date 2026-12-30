@@ -5,7 +5,13 @@ All notable changes to CausalMediation.jl will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — 0.4.1
+## [0.4.2] - 2026-12-30
+
+### Changed
+
+- Tag clean `v0.4.2` release including `cluster_mediation_priors`, `JointUncertainty`, factorised PSIS diagnostics, and optional Turing NUTS extension.
+
+## [0.4.1] - 2026-12-30
 
 - Record PSIS backend, provider version and tail rule for accepted and rejected cluster mediation corrections. Preserve the requested backend when non-convergence prevents smoothing.
 
